@@ -37,7 +37,7 @@ The build strips local paths/VCS embedding, disables CGO, gathers notices, and
 writes four executables plus `release.json`, `THIRD_PARTY_NOTICES.txt`,
 `SHA256SUMS`, and `candidate-release-lock.json` under the output directory (for
 example, ignored `dist/`). It does not update `release-lock.json`, which should
-be pinned only after release publication (currently `v2.0.1`). Source archives
+be pinned only after release publication (currently `v1.0.0`). Source archives
 and Nex packages are not release assets. The build does not publish or enroll.
 Beta 0.3.0-beta.1 was tested on macOS ARM64 with a local Elixir exchange; other
 platform binaries were cross-compiled and require native clean-machine validation.
