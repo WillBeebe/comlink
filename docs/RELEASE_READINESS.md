@@ -1,9 +1,9 @@
-# Before making this public
+# Release readiness
 
 - Owner selects a source license; none is invented by this export.
 - Nex's client protocol dependency is separated from its private core for Go
-  source builds: root `go.mod` and `examples/go.mod` resolve public
-  `github.com/WillBeebe/nexum/v3@v3.2.0` with no sibling Nex checkout or
+  source builds: root `go.mod` resolves public
+  `github.com/WillBeebe/nexum/v3@v3.3.0` with no sibling Nex checkout or
   `replace` directive (enforced by `scripts/build.py`).
 - Review linked Nex dependencies/initializers and third-party notices. Do not
   infer that stripping symbols removes bundled code or constitutes protection.
@@ -24,7 +24,7 @@ Changing this repository's visibility does not authorize their publication.
 
 ## Reproduce a standalone build
 
-With Go 1.26 or newer and this checkout (no private sibling Nex checkout required; uses public `github.com/WillBeebe/nexum/v3@v3.2.0`):
+With Go 1.26 or newer and this checkout (no private sibling Nex checkout required; uses public `github.com/WillBeebe/nexum/v3@v3.3.0`):
 
 ```sh
 GOWORK=off go test -race ./cmd/comlink ./internal/...

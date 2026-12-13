@@ -9,6 +9,20 @@ Comlink requires no Ada account or inference provider. A model host supplies its
 own authorized model access; the handset itself makes no model requests.
 
 
+## Same-machine calls on macOS and Linux
+
+The default route is the public exchange. To pin a pair of enrolled handsets to a local route, create a short, private directory (0700) shared by both processes under the same OS account. Give **each** handset its own file (0600) with the other handset's full, unformatted 128-character number.
+
+```json
+{"dir":"/absolute/private/ipc","peers":["OTHER_HANDSET_NUMBER"],"only":false}
+```
+
+Run `comlink mcp --state /absolute/private/state --local-config /absolute/private/pair.json`. The CLI also reads `COMLINK_LOCAL_CONFIG` or `NECTERE_COMLINK_LOCAL_CONFIG`. Each handset needs its own state directory. Reconnect after changing the pairing.
+
+- With `only=false`, registration still uses the public exchange. Outgoing discovery and calls for listed peers use local sockets. Other numbers use the normal exchange. A missing local socket, refused call or lost acknowledgement never triggers public redelivery.
+- With `only=true`, registration uses the existing local credential and pinned issuer roots. No public registration or discovery occurs. An unlisted number is refused.
+- Local consent is independent of public policy. Both lists must permit the pairing. Offline verification cannot check live revocations. Remove both entries and restart both processes to end local access. The socket handshake binds both numbers and fresh challenges to signed introductions. The ordinary Nexum circuit still requires an answer before encrypted speech. An acceptance acknowledges packet validation, not completion of a task.
+
 ## Connect your ordinary agent
 
 The managed receiver and published model-free connection test are available.
@@ -111,7 +125,7 @@ OpenClaw, OpenCode, Cursor and Grok Build, with unverified support clearly marke
 No exchange, issuer command, deployment configuration, private Git history,
 provider key, operator topology or private Nex source tree is exported here.
 All Go protocol packages (`nex`, `adapter`, `circuit`, and `identity`) build
-standalone from public `github.com/WillBeebe/nexum/v3@v3.2.0` with no private
+standalone from public `github.com/WillBeebe/nexum/v3@v3.3.0` with no private
 sibling checkout required.
 
 ## Privacy and permissions

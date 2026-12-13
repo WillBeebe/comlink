@@ -269,6 +269,11 @@ func ServePublic(ctx context.Context, path, roots, endpoint, ca string) error {
 	return ServePublicWithMaxCalls(ctx, path, roots, endpoint, ca, DefaultMaxCalls)
 }
 func ServePublicWithMaxCalls(ctx context.Context, path, roots, endpoint, ca string, maxCalls int) error {
+	return ServePaired(ctx, path, roots, endpoint, ca, maxCalls, nil)
+}
+
+// ServePaired uses existing enrolled identities when explicitly running offline.
+func ServePaired(ctx context.Context, path, roots, endpoint, ca string, maxCalls int, local *LocalConfig) error {
 	var release func()
 	defer func() {
 		if release != nil {
@@ -283,7 +288,17 @@ func ServePublicWithMaxCalls(ctx context.Context, path, roots, endpoint, ca stri
 				return Config{}, "", time.Time{}, err
 			}
 		}
-		return enrollWithExpiry(ctx, path, roots, endpoint, ca, nil)
+		if local != nil && local.Only {
+			if _, err := os.Lstat(path); err != nil {
+				return Config{}, "", time.Time{}, err
+			}
+			cfg, err := PublicProfile(path, roots, endpoint)
+			cfg.Local = local
+			return cfg, "", time.Time{}, err
+		}
+		cfg, tok, exp, err := enrollWithExpiry(ctx, path, roots, endpoint, ca, nil)
+		cfg.Local = local
+		return cfg, tok, exp, err
 	}, func(ctx context.Context, cfg Config) (string, time.Time, error) {
 		return Refresh(ctx, cfg, endpoint, ca)
 	}, endpoint, ca, &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout}, nil, maxCalls, path)

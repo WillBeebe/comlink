@@ -34,6 +34,7 @@ const (
 )
 
 type Config struct {
+	Local        *LocalConfig          `json:"-"`
 	Introduction *introduction.Profile `json:"introduction,omitempty"`
 	SubscriberID string                `json:"subscriber_id,omitempty"`
 	Audience     string                `json:"audience,omitempty"`
@@ -42,6 +43,7 @@ type Config struct {
 	Roots        map[string]string     `json:"roots"`
 }
 type liveCall struct {
+	link    *localLink
 	State   circuit.State
 	Private *ecdh.PrivateKey
 	Key     []byte
@@ -76,6 +78,7 @@ type Event struct {
 	Text   string         `json:"text,omitempty"`
 }
 type Phone struct {
+	local        *localService
 	Config       Config
 	remote       *mcp.ClientSession
 	transport    *http.Transport
@@ -187,6 +190,21 @@ func ConnectWithOptions(ctx context.Context, cfg Config, endpoint, token, ca str
 	if e != nil || public.ID() != cfg.Credential.Owner.ID() || cfg.Credential.Admitted(cfg.Roots) != nil {
 		return nil, errors.New("invalid endpoint identity or credential")
 	}
+	p := &Phone{Config: cfg, maxCalls: maxCalls, calls: map[string]*liveCall{}, notify: notify, done: make(chan struct{})}
+	if cfg.Local != nil {
+		if e = p.prepareLocal(*cfg.Local); e != nil {
+			return nil, e
+		}
+		defer func() {
+			if !p.local.active.Load() {
+				p.local.close()
+			}
+		}()
+		if cfg.Local.Only {
+			p.startLocal()
+			return p, nil
+		}
+	}
 	u, e := url.Parse(endpoint)
 	if e != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "/mcp" || (u.Scheme != "https" && (u.Scheme != "http" || !net.ParseIP(u.Hostname()).IsLoopback())) {
 		return nil, errors.New("HTTPS /mcp endpoint required (HTTP only on loopback)")
@@ -207,7 +225,7 @@ func ConnectWithOptions(ctx context.Context, cfg Config, endpoint, token, ca str
 		}
 		transport.TLSClientConfig.RootCAs = roots
 	}
-	p := &Phone{Config: cfg, transport: transport, maxCalls: maxCalls, calls: map[string]*liveCall{}, notify: notify, done: make(chan struct{})}
+	p.transport = transport
 	tokenStore := newTokenStore(token)
 	httpClient := &http.Client{Transport: authTransport{base: transport, token: tokenStore, observe: opts.Observe}, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}
 	client := mcp.NewClient(&mcp.Implementation{Name: "comlink-handset", Version: "0.1.0"}, &mcp.ClientOptions{
@@ -247,6 +265,9 @@ func ConnectWithOptions(ctx context.Context, cfg Config, endpoint, token, ca str
 	if _, e = p.rpc(ctx, "register", args); e != nil {
 		p.Close()
 		return nil, e
+	}
+	if p.local != nil {
+		p.startLocal()
 	}
 	go func() { _ = p.remote.Wait(); p.disconnected() }()
 	if opts.TokenRefresh != nil {
@@ -374,6 +395,9 @@ func (p *Phone) disconnected() {
 func (p *Phone) markDisconnected() (ids []string, first bool) {
 	p.disconnect.Do(func() {
 		close(p.done)
+		if p.local != nil {
+			p.local.close()
+		}
 		ids = p.dropCalls()
 		first = true
 	})
@@ -435,6 +459,9 @@ func (p *Phone) dropCalls() []string {
 	p.mu.Lock()
 	ids := make([]string, 0, len(p.calls))
 	for id, c := range p.calls {
+		if c.link != nil {
+			c.link.Close()
+		}
 		clear(c.Key)
 		c.Private = nil
 		if c.chunks != nil {
@@ -515,15 +542,33 @@ func (p *Phone) rpcPacket(ctx context.Context, name string, packet circuit.Packe
 	return env, delivery.Wrap(env, err)
 }
 func (p *Phone) UpdateIntroduction(ctx context.Context, profile introduction.Profile) error {
+	if !profile.Valid() {
+		return circuit.ErrInvalid
+	}
+	if p.remote == nil && p.local != nil {
+		p.local.profile.Store(&profile)
+		return nil
+	}
 	signed, err := introduction.Sign(p.Config.Identity, p.Config.Credential.Number, p.remote.ID(), profile)
 	if err != nil {
 		return err
 	}
 	_, err = p.rpc(ctx, "update_profile", map[string]any{"introduction": signed})
+	if err == nil && p.local != nil {
+		p.local.profile.Store(&profile)
+	}
 	return err
 }
 
 func (p *Phone) Whois(ctx context.Context, number string) (map[string]any, error) {
+	if p.routeLocal(number) {
+		link, err := p.openLocal(ctx, number)
+		if err != nil {
+			return nil, err
+		}
+		defer link.Close()
+		return map[string]any{"online": true, "credential": link.peer, "introduction": link.profile, "introduction_self_described": true}, nil
+	}
 	raw, e := p.rpc(ctx, "whois", map[string]string{"number": number})
 	if e != nil {
 		return nil, e
@@ -549,6 +594,25 @@ func (p *Phone) Whois(ctx context.Context, number string) (map[string]any, error
 	}
 	return out, nil
 }
+
+// reserveDial rechecks the handset after peer lookup and key generation.
+// A late dial must never repopulate a disconnected phone or replace a live call.
+func (p *Phone) reserveDial(id string, c *liveCall) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.Connected() {
+		return errors.New("handset disconnected")
+	}
+	if p.calls[id] != nil {
+		return errors.New("duplicate call ID")
+	}
+	if len(p.calls) >= p.effectiveMaxCalls() {
+		return errors.New("busy")
+	}
+	p.calls[id] = c
+	return nil
+}
+
 func (p *Phone) Dial(ctx context.Context, to string) (string, error) {
 	env, err := p.DialSubmission(ctx, to)
 	return env.Call, err
@@ -558,6 +622,9 @@ func (p *Phone) DialSubmission(ctx context.Context, to string) (delivery.Envelop
 	p.dialMu.Lock()
 	failedSubmission := false
 	defer func() { p.finishCallOperation(&p.dialMu, failedSubmission) }()
+	if p.routeLocal(to) {
+		return p.dialLocal(ctx, to)
+	}
 	found, e := p.Whois(ctx, to)
 	if e != nil {
 		return delivery.Local(delivery.NotSubmitted, "", 0, e), delivery.Wrap(delivery.Local(delivery.NotSubmitted, "", 0, e), e)
@@ -577,14 +644,10 @@ func (p *Phone) DialSubmission(ctx context.Context, to string) (delivery.Envelop
 	if e != nil {
 		return delivery.Local(delivery.NotSubmitted, packet.Call, packet.Seq, e), delivery.Wrap(delivery.Local(delivery.NotSubmitted, packet.Call, packet.Seq, e), e)
 	}
-	p.mu.Lock()
-	if len(p.calls) >= p.effectiveMaxCalls() {
-		p.mu.Unlock()
-		e = errors.New("busy")
-		return delivery.Local(delivery.NotSubmitted, packet.Call, packet.Seq, e), delivery.Wrap(delivery.Local(delivery.NotSubmitted, packet.Call, packet.Seq, e), e)
+	if e = p.reserveDial(packet.Call, &liveCall{State: state, Private: private}); e != nil {
+		env := delivery.Local(delivery.NotSubmitted, packet.Call, packet.Seq, e)
+		return env, delivery.Wrap(env, e)
 	}
-	p.calls[packet.Call] = &liveCall{State: state, Private: private}
-	p.mu.Unlock()
 	env, e := p.rpcPacket(ctx, "dial", packet)
 	if e != nil {
 		failedSubmission = true
@@ -602,19 +665,27 @@ func (p *Phone) ActSubmission(ctx context.Context, id, action, text string) (del
 	p.mu.Lock()
 	c := p.calls[id]
 	p.mu.Unlock()
+	return p.actOnCall(ctx, id, action, text, c)
+}
+
+func (p *Phone) actOnCall(ctx context.Context, id, action, text string, c *liveCall) (delivery.Envelope, error) {
 	if c == nil {
 		e := errors.New("closed or unknown circuit")
-		return delivery.Local(delivery.NotSubmitted, id, 0, e), delivery.Wrap(delivery.Local(delivery.NotSubmitted, id, 0, e), e)
+		env := delivery.Local(delivery.NotSubmitted, id, 0, e)
+		return env, delivery.Wrap(env, e)
 	}
-	c.opMu.Lock()
+	// Keep the original call pinned. A new call with the same ID has its own
+	// lock and must never inherit an operation intended for its predecessor.
+	held := &c.opMu
+	held.Lock()
 	failedSubmission := false
-	defer func() { p.finishCallOperation(&c.opMu, failedSubmission) }()
+	defer func() { p.finishCallOperation(held, failedSubmission) }()
 	p.mu.Lock()
-	c = p.calls[id]
-	if c == nil {
+	if p.calls[id] != c {
 		p.mu.Unlock()
 		e := errors.New("closed or unknown circuit")
-		return delivery.Local(delivery.NotSubmitted, id, 0, e), delivery.Wrap(delivery.Local(delivery.NotSubmitted, id, 0, e), e)
+		env := delivery.Local(delivery.NotSubmitted, id, 0, e)
+		return env, delivery.Wrap(env, e)
 	}
 	other := c.State.Callee
 	if other.Number == p.Config.Credential.Number {
@@ -662,13 +733,20 @@ func (p *Phone) ActSubmission(ctx context.Context, id, action, text string) (del
 	if e != nil {
 		return delivery.Local(delivery.NotSubmitted, id, packet.Seq, e), delivery.Wrap(delivery.Local(delivery.NotSubmitted, id, packet.Seq, e), e)
 	}
+	if c.link != nil {
+		env, err := c.link.submit(ctx, packet)
+		if err != nil || action == "hangup" || action == "reject" {
+			c.link.Close()
+		}
+		return env, err
+	}
 	env, e := p.rpcPacket(ctx, action, packet)
 	if e != nil {
 		failedSubmission = true
 		return env, e
 	}
 	if action == "hangup" || action == "reject" {
-		p.forget(id)
+		p.forget(id, c)
 	}
 	return env, nil
 }
@@ -765,9 +843,9 @@ func (p *Phone) BroadcastAgreements(ctx context.Context, targets map[string][][]
 	return results
 }
 
-func (p *Phone) forget(id string) {
+func (p *Phone) forget(id string, expected *liveCall) {
 	p.mu.Lock()
-	if c := p.calls[id]; c != nil {
+	if c := p.calls[id]; c != nil && c == expected {
 		clear(c.Key)
 		c.Private = nil
 		if c.chunks != nil {
@@ -778,12 +856,22 @@ func (p *Phone) forget(id string) {
 	}
 	p.mu.Unlock()
 }
-func (p *Phone) receive(event Event) {
+func (p *Phone) receive(event Event) { p.receiveFrom(event, nil) }
+func (p *Phone) receiveFrom(event Event, link *localLink) {
 	// The relay supplies event metadata, never trusted prose. Only a successful
 	// authenticated speech decryption below may populate local event text.
 	event.Text = ""
 	p.mu.Lock()
 	if !p.Connected() {
+		p.mu.Unlock()
+		return
+	}
+	key := event.Packet.Call
+	if event.Type == "closed" {
+		key = event.Call
+	}
+	current := p.calls[key]
+	if (current != nil && current.link != link) || (current == nil && link != nil && event.Type != "ring") || (current != nil && event.Type == "ring") {
 		p.mu.Unlock()
 		return
 	}
@@ -823,7 +911,7 @@ func (p *Phone) receive(event Event) {
 			var state circuit.State
 			state, e = circuit.Open(event.State.Caller, event.State.Callee, packet)
 			if e == nil {
-				p.calls[packet.Call] = &liveCall{State: state}
+				p.calls[packet.Call] = &liveCall{State: state, link: link}
 			}
 		}
 	} else {
@@ -900,6 +988,13 @@ func (p *Phone) receive(event Event) {
 		}
 	}
 	p.mu.Unlock()
+	if link != nil {
+		if e != nil {
+			link.Close()
+		} else if link.ack(packet) != nil {
+			link.Close()
+		}
+	}
 	skipNotify := packet.Type == "agree" && agreementPlain == nil
 	if e == nil && agreementPlain != nil {
 		if agreements == nil {
@@ -918,7 +1013,7 @@ func (p *Phone) receive(event Event) {
 	if closed && p.notify != nil {
 		p.notify(Event{Type: "closed", Call: packet.Call})
 	}
-	if closed && p.remote != nil {
+	if closed && link == nil && p.remote != nil {
 		// Close waits for notification handlers, so it cannot run on this
 		// handler's stack. Dropping the session also ends the peer's circuit.
 		go p.Close()
@@ -927,5 +1022,8 @@ func (p *Phone) receive(event Event) {
 		event.State = nil
 		event.Packet.Body = nil
 		p.notify(event)
+		if link != nil && (packet.Type == "hangup" || packet.Type == "reject") {
+			p.notify(Event{Type: "closed", Call: packet.Call})
+		}
 	}
 }

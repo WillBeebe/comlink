@@ -65,6 +65,11 @@ func run(args []string) error {
 	endpoint := fs.String("endpoint", endpointDefault, "HTTPS MCP resource")
 	ca := fs.String("ca", "", "optional trusted CA file")
 	policyFile := fs.String("policy", "", "owner-approved caller policy JSON")
+	localDefault := os.Getenv("COMLINK_LOCAL_CONFIG")
+	if localDefault == "" {
+		localDefault = os.Getenv("NECTERE_COMLINK_LOCAL_CONFIG")
+	}
+	localConfig := fs.String("local-config", localDefault, "private JSON file for paired local MCP calls")
 	maxCalls := fs.Int("max-calls", 1, "concurrent call capacity for mcp mode (1..128, default 1)")
 	fs.Bool("enroll", true, "enroll automatically when register is called")
 	if err = fs.Parse(args[1:]); err != nil {
@@ -145,7 +150,11 @@ func run(args []string) error {
 		if *maxCalls < 1 || *maxCalls > handset.MaxCallsLimit {
 			return errors.New("max-calls must be between 1 and 128")
 		}
-		return handset.ServePublicWithMaxCalls(ctx, *file, *roots, *endpoint, *ca, *maxCalls)
+		local, err := handset.LoadLocalConfig(*localConfig)
+		if err != nil {
+			return err
+		}
+		return handset.ServePaired(ctx, *file, *roots, *endpoint, *ca, *maxCalls, local)
 	}
 	if _, err = os.Stat(*file); err != nil {
 		return errors.New("enroll this endpoint first")
