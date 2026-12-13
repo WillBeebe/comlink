@@ -1,0 +1,4 @@
+github.com/WillBeebe/nexum/v3 v3.2.0 h1:PQF6bRzz30LSNmCsXWtwUUD1D3GbXhO1YS4OEGjuGHs=
+github.com/WillBeebe/nexum/v3 v3.2.0/go.mod h1:WBF1+VwuOPjmHy+Og6cBJx82S794AGS9+gN+9pARu5E=
+golang.org/x/sys v0.47.0 h1:o7XGOvZQCADBQQ4Y7VNq2dRWQR7JmOUW8Kxx4ZsNgWs=
+golang.org/x/sys v0.47.0/go.mod h1:4GL1E5IUh+htKOUEOaiffhrAeqysfVGipDYzABqnCmw=

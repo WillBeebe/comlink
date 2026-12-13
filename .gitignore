@@ -1,0 +1,13 @@
+dist/
+__pycache__/
+*.pyc
+handset.json
+*private*.json
+.env*
+build/
+*.egg-info/
+.venv/
+.local/
+ios/*.xcodeproj/
+go.work
+go.work.sum

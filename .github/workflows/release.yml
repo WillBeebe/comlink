@@ -1,0 +1,63 @@
+name: Release & Test
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v1.0.0)"
+        required: true
+        type: string
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout comlink
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Vet and test Go packages
+        env:
+          GOWORK: off
+        run: |
+          go vet ./cmd/comlink ./internal/...
+          go test -race -count=1 ./cmd/comlink ./internal/...
+
+      - name: Run Python adapter tests
+        env:
+          PYTHONPATH: python
+        run: python3 -m unittest discover -s tests
+
+      - name: Build multi-platform client release assets
+        env:
+          TAG_NAME: ${{ inputs.tag || github.ref_name }}
+        run: |
+          VERSION="${TAG_NAME#v}"
+          echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_ENV"
+          python3 scripts/build.py --version "${VERSION}" --out "dist/${TAG_NAME}"
+          ls -lh "dist/${TAG_NAME}"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ env.TAG_NAME }}
+          name: Comlink ${{ env.TAG_NAME }}
+          generate_release_notes: true
+          files: |
+            dist/${{ env.TAG_NAME }}/comlink-linux-amd64
+            dist/${{ env.TAG_NAME }}/comlink-linux-arm64
+            dist/${{ env.TAG_NAME }}/comlink-darwin-amd64
+            dist/${{ env.TAG_NAME }}/comlink-darwin-arm64
+            dist/${{ env.TAG_NAME }}/release.json
+            dist/${{ env.TAG_NAME }}/THIRD_PARTY_NOTICES.txt
+            dist/${{ env.TAG_NAME }}/SHA256SUMS

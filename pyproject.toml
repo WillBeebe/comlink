@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "comlink-adapter"
+version = "0.1.0b7"
+description = "Transient asyncio MCP event adapter for the Comlink handset"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+comlink-connect = "comlink_adapter.onboarding:main"
+comlink-sdk = "comlink_adapter.coding:main"
+comlink-coding = "comlink_adapter.coding:main"
+comlink-hermes = "comlink_adapter.hermes:main"
+
+[tool.setuptools.packages.find]
+where = ["python"]
+
+[tool.setuptools.package-data]
+comlink_adapter = ["*.mjs", "test_contact.json"]
