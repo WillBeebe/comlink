@@ -44,8 +44,8 @@ if [ -f "$ROOT/exchange/comlink_switch" ]; then
   cp -p "$ROOT/exchange/comlink_switch" "$SWITCH_BAK"
 fi
 
-echo "==> [1/8] Go formatting (cmd, internal)"
-unformatted="$(gofmt -l cmd internal)"
+echo "==> [1/8] Go formatting (cmd, internal, media)"
+unformatted="$(gofmt -l cmd internal media)"
 if [ -n "$unformatted" ]; then
   echo "unformatted Go files:" >&2
   echo "$unformatted" >&2
@@ -53,7 +53,7 @@ if [ -n "$unformatted" ]; then
 fi
 
 echo "==> [2/8] Go vet & client isolation check"
-GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go vet ./cmd/... ./internal/...
+GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go vet ./cmd/... ./internal/... ./media
 leaked="$(GOWORK=off go list -deps ./cmd/comlink | grep -E '(modernc\.org/sqlite|/internal/(authority|exchange|cluster|ownership|hottls|mothers))' || true)"
 if [ -n "$leaked" ]; then
   echo "cmd/comlink client isolation violated by:" >&2
@@ -79,7 +79,7 @@ GO_LOG="$TMPBIN/go-test.log"
 if [ "$QUICK" -eq 1 ]; then
   echo "    (--quick: running Go tests without COMLINK_TEST_SWITCH/COMLINK_TEST_CODEC)"
   set +e
-  GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go test -race -count=1 -v -timeout=5m ./cmd/... ./internal/... > "$GO_LOG" 2>&1
+  GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go test -race -count=1 -v -timeout=5m ./cmd/... ./internal/... ./media > "$GO_LOG" 2>&1
   go_rc=$?
   set -e
 else
@@ -87,7 +87,7 @@ else
   COMLINK_TEST_SWITCH="$TMPBIN/comlink_switch" \
   COMLINK_TEST_CODEC="$TMPBIN/comlink-exchange" \
   GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" \
-  go test -race -count=1 -v -timeout=10m ./cmd/... ./internal/... > "$GO_LOG" 2>&1
+  go test -race -count=1 -v -timeout=10m ./cmd/... ./internal/... ./media > "$GO_LOG" 2>&1
   go_rc=$?
   set -e
 fi
