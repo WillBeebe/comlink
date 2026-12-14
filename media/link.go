@@ -13,7 +13,10 @@ import (
 // single frame for interactive calls whenever the transport can keep up.
 const MaxFramesPerPacket = 8
 
-const audioMagic = "comlink-audio-v1\n"
+const (
+	audioMagic  = "comlink-audio-v1\n"
+	maxPCMBytes = 2 * 48000 / 50
+)
 
 var errBatch = errors.New("media: invalid audio batch")
 
@@ -21,7 +24,7 @@ var errBatch = errors.New("media: invalid audio batch")
 // track and rate to expect and retains a replay window across batches.
 func verifyFrame(owner nex.Public, frame nex.SignedPacket) error {
 	n := len(frame.PayloadBytes)
-	if frame.Kind != nex.PacketKindAudio || frame.TotalPackets != 0 || n == 0 || n%2 != 0 || n > 2*48000/50 {
+	if frame.Kind != nex.PacketKindAudio || frame.TotalPackets != 0 || n == 0 || n%2 != 0 || n > maxPCMBytes {
 		return errBatch
 	}
 	if err := nex.VerifyPacket(owner, frame); err != nil {
@@ -39,7 +42,25 @@ func verifyFrame(owner nex.Public, frame nex.SignedPacket) error {
 // Serialize transitions within each endpoint and retain the returned state
 // on success. Errors preserve the original state.
 func SealFrames(s circuit.State, key []byte, author nex.Identity, frames []nex.SignedPacket) (circuit.Packet, circuit.State, error) {
-	if len(frames) == 0 || len(frames) > MaxFramesPerPacket {
+	return sealBatch(s, key, author, frames, MaxFramesPerPacket, encodeFrames)
+}
+
+func encodeFrames(frames []nex.SignedPacket) ([]byte, error) {
+	// One compact JSON object per line. No chunk reassembly or buffering
+	// across circuit packets, even at the maximum supported sample rate.
+	var plain bytes.Buffer
+	plain.WriteString(audioMagic)
+	enc := json.NewEncoder(&plain)
+	for _, frame := range frames {
+		if err := enc.Encode(frame); err != nil {
+			return nil, err
+		}
+	}
+	return plain.Bytes(), nil
+}
+
+func sealBatch(s circuit.State, key []byte, author nex.Identity, frames []nex.SignedPacket, limit int, encode func([]nex.SignedPacket) ([]byte, error)) (circuit.Packet, circuit.State, error) {
+	if len(frames) == 0 || len(frames) > limit {
 		return circuit.Packet{}, s, errBatch
 	}
 	pub, err := author.Public()
@@ -55,25 +76,21 @@ func SealFrames(s circuit.State, key []byte, author nex.Identity, frames []nex.S
 		return circuit.Packet{}, s, circuit.ErrInvalid
 	}
 
-	// One compact JSON object per line. No chunk reassembly or buffering
-	// across circuit packets, even at the maximum supported sample rate.
-	var plain bytes.Buffer
-	plain.WriteString(audioMagic)
-	enc := json.NewEncoder(&plain)
 	for _, frame := range frames {
 		if err := verifyFrame(pub, frame); err != nil {
 			return circuit.Packet{}, s, err
 		}
-		if err := enc.Encode(frame); err != nil {
-			return circuit.Packet{}, s, err
-		}
+	}
+	plain, err := encode(frames)
+	if err != nil {
+		return circuit.Packet{}, s, err
 	}
 	p := circuit.Packet{
 		Kind: "comlink.circuit", Type: "say", Epoch: s.Dial.Epoch,
 		Call: s.ID, From: from.Number, To: to.Number,
 		Seq: s.Sequences[from.Number] + 1, Previous: s.Head,
 	}
-	if err := circuit.Seal(key, plain.Bytes(), &p, author); err != nil {
+	if err := circuit.Seal(key, plain, &p, author); err != nil {
 		return circuit.Packet{}, s, err
 	}
 	next, err := circuit.Apply(s, p)
@@ -88,6 +105,10 @@ func SealFrames(s circuit.State, key []byte, author nex.Identity, frames []nex.S
 // sender's registered source ID for room, track, format and replay checks.
 // Errors return no frames and preserve the original state.
 func OpenFrames(s circuit.State, key []byte, packet circuit.Packet) ([]nex.SignedPacket, circuit.State, error) {
+	return openBatch(s, key, packet, decodeFrames)
+}
+
+func openBatch(s circuit.State, key []byte, packet circuit.Packet, decode func(nex.Public, []byte) ([]nex.SignedPacket, error)) ([]nex.SignedPacket, circuit.State, error) {
 	if packet.Type != "say" {
 		return nil, s, circuit.ErrInvalid
 	}
@@ -103,22 +124,32 @@ func OpenFrames(s circuit.State, key []byte, packet circuit.Packet) ([]nex.Signe
 	if err != nil {
 		return nil, s, err
 	}
-	body, ok := bytes.CutPrefix(plain, []byte(audioMagic))
-	if !ok || len(body) == 0 || body[len(body)-1] != '\n' {
-		return nil, s, errBatch
+	frames, err := decode(owner, plain)
+	if err != nil {
+		return nil, s, err
 	}
-	lines := bytes.SplitN(body[:len(body)-1], []byte{'\n'}, MaxFramesPerPacket+1)
-	if len(lines) > MaxFramesPerPacket {
-		return nil, s, errBatch
-	}
-	frames := make([]nex.SignedPacket, len(lines))
-	for i, line := range lines {
-		if err := json.Unmarshal(line, &frames[i]); err != nil {
-			return nil, s, errBatch
-		}
-		if err := verifyFrame(owner, frames[i]); err != nil {
+	for _, frame := range frames {
+		if err := verifyFrame(owner, frame); err != nil {
 			return nil, s, err
 		}
 	}
 	return frames, next, nil
+}
+
+func decodeFrames(_ nex.Public, plain []byte) ([]nex.SignedPacket, error) {
+	body, ok := bytes.CutPrefix(plain, []byte(audioMagic))
+	if !ok || len(body) == 0 || body[len(body)-1] != '\n' {
+		return nil, errBatch
+	}
+	lines := bytes.SplitN(body[:len(body)-1], []byte{'\n'}, MaxFramesPerPacket+1)
+	if len(lines) > MaxFramesPerPacket {
+		return nil, errBatch
+	}
+	frames := make([]nex.SignedPacket, len(lines))
+	for i, line := range lines {
+		if err := json.Unmarshal(line, &frames[i]); err != nil {
+			return nil, errBatch
+		}
+	}
+	return frames, nil
 }
