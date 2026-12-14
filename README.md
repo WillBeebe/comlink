@@ -80,6 +80,13 @@ See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for the full loopback quickstar
 
 ---
 
+## Full-duplex audio
+
+The [Go media package](media/README.md) carries independent signed Nexum
+tracks over accepted circuits and distributes live frames to room listeners.
+Each listener can mix speakers independently. A slow listener loses the
+oldest frames on its own congested track.
+
 ## Supported Runtimes & Bridges
 
 | Runtime / SDK | Integration | Guide |
