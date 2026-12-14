@@ -268,6 +268,7 @@ arguments; replace the example number and call identifier with actual values.
 | `agreement_broadcast` | `{"calls"}`, optional `request`, `accord_id` | Fan out un-converged Protocol, Accord, and v3 envelopes in parallel. |
 | `accord_open` / `accord_apply` / `accord_view` | `call`, `spec` / `command` | Open, advance, and inspect signed Accords over `comlink-agreement-v2`. |
 | `handoff_send` | `{"call","handoff","expected_task_id","expected_result_hash"}` | Verify and send a signed Nexum `TaskHandoff` over `comlink-agreement-v2`. |
+| `handoff_verify` | `{"expected_task_id","expected_result_hash"}` | Verify a handoff in the local store against independently trusted pins. Returns task, result hash, outcome and head. A match can predate the current call. |
 | `twophase_open` / `twophase_propose` / `twophase_attest` / `twophase_freeze` / `twophase_vote` / `twophase_tally` / `twophase_view` | `accord_id`, optional `call` | Run `comlink-agreement-v3` TwoPhaseSealedAccord open/propose/attest/freeze/vote/tally lifecycle. |
 | `twophase_threshold_partial` | `accord_id`, `prepare_snapshot` or `partial` | Prepare threshold snapshot or verify & submit Chaum-Pedersen partial decryption shares. |
 | `causal_sod_verify` | `{"bundle"}`, optional `call`, `proof_id` | Fail-closed offline verification of `CausalSoDProofBundle` over `comlink-agreement-v3`. |

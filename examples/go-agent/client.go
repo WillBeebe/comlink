@@ -15,7 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// Connect starts the local handset and negotiates events. Register is separate.
+// Connect starts the local handset and negotiates events and delivery outcomes. Register is separate.
 // The owner must run comlink setup beforehand. Use one profile per live handset.
 // cancel must cancel ctx; it is also called when the event stream fails.
 func Connect(ctx context.Context, cancel context.CancelFunc, binary, state string, events chan Event, terminal func(Event)) (*mcp.ClientSession, error) {
@@ -40,19 +40,21 @@ func ConnectWithMaxCalls(ctx context.Context, cancel context.CancelFunc, binary,
 	command := exec.CommandContext(ctx, binary, args...)
 	command.Stderr = io.Discard
 	transport := &Transport{Base: &mcp.CommandTransport{Command: command, TerminateDuration: 5 * time.Second}, Events: events, OnTerminal: terminal, Stop: cancel}
-	client := mcp.NewClient(&mcp.Implementation{Name: "comlink-go-starter", Version: "0.1.0"}, &mcp.ClientOptions{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Capabilities: &mcp.ClientCapabilities{Experimental: map[string]any{"comlink.fyi/events": map[string]int{"version": 1}}}})
+	client := mcp.NewClient(&mcp.Implementation{Name: "comlink-go-starter", Version: "0.1.0"}, &mcp.ClientOptions{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Capabilities: &mcp.ClientCapabilities{Experimental: map[string]any{"comlink.fyi/events": map[string]int{"version": 1}, "comlink.fyi/outcomes": map[string]int{"version": 1}}}})
 	session, e := client.Connect(ctx, transport, nil)
 	if e != nil {
 		return nil, e
 	}
-	raw, e := json.Marshal(session.InitializeResult().Capabilities.Experimental["comlink.fyi/events"])
-	var capability struct {
-		Version int `json:"version"`
-	}
-	if e != nil || json.Unmarshal(raw, &capability) != nil || capability.Version != 1 {
-		cancel()
-		_ = session.Close()
-		return nil, errors.New("event capability missing")
+	for _, name := range []string{"comlink.fyi/events", "comlink.fyi/outcomes"} {
+		raw, e := json.Marshal(session.InitializeResult().Capabilities.Experimental[name])
+		var capability struct {
+			Version int `json:"version"`
+		}
+		if e != nil || json.Unmarshal(raw, &capability) != nil || capability.Version != 1 {
+			cancel()
+			_ = session.Close()
+			return nil, errors.New(name + " capability missing")
+		}
 	}
 	return session, nil
 }

@@ -300,8 +300,8 @@ func TestV3MCPToolsOfflineAndEndToEndCircuit(t *testing.T) {
 	callTool(bob, "register", map[string]any{}, false)
 
 	list, err := alice.client.ListTools(ctx, nil)
-	if err != nil || len(list.Tools) != 31 {
-		t.Fatalf("ListTools count=%d err=%v, want 31", len(list.Tools), err)
+	if err != nil || len(list.Tools) != 32 {
+		t.Fatalf("ListTools count=%d err=%v, want 32", len(list.Tools), err)
 	}
 
 	var dialResp delivery.Envelope
@@ -312,6 +312,17 @@ func TestV3MCPToolsOfflineAndEndToEndCircuit(t *testing.T) {
 	waitEvent(bob, "ring")
 	callTool(bob, "answer", map[string]any{"call": callID}, false)
 	waitEvent(alice, "answer")
+
+	// Base64 signatures and public keys must reach the typed verifier over
+	// MCP. This deliberately incomplete handoff fails as a tool result,
+	// never as a JSON-schema transport error.
+	bad := nex.TaskHandoff{ClaimSignature: []byte{1, 2, 3}}
+	bad.Protocol.Spec.Participants = []nex.Public{alice.pub, bob.pub}
+	pin := strings.Repeat("a", 64)
+	callTool(alice, "handoff_send", map[string]any{"call": callID, "handoff": bad, "expected_task_id": pin, "expected_result_hash": pin}, true)
+	for _, id := range []string{"invalid", pin} {
+		callTool(bob, "handoff_verify", map[string]any{"expected_task_id": id, "expected_result_hash": pin}, true)
+	}
 
 	// An answered call can authenticate a locally stored specification. A
 	// caller cannot ask a handset to vouch for arbitrary supplied hashes.

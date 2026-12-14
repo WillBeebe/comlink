@@ -2,8 +2,10 @@ package handset
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/WillBeebe/comlink/internal/agreement"
 	"github.com/WillBeebe/comlink/internal/delivery"
@@ -423,7 +425,39 @@ func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		}
 		return nil, map[string]any{"view": view, "peer_convergence": conv}, nil
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "handoff_send", Description: "Verify an offline Nexum TaskHandoff against expected task and result pins, persist it locally, and send it via a comlink-agreement-v2 handoff envelope over an answered call (transparently chunked if > 60 KiB)."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
+	mcp.AddTool(server, &mcp.Tool{Name: "handoff_verify", Description: "Check a locally stored signed handoff against independent task and result pins. Reads only this handset. This does not prove freshness, delivery on a particular call, or authorization for further work."}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
+		ExpectedTaskID     string `json:"expected_task_id"`
+		ExpectedResultHash string `json:"expected_result_hash"`
+	}) (*mcp.CallToolResult, any, error) {
+		_, sess, err := agreementSession(get)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, pin := range []string{in.ExpectedTaskID, in.ExpectedResultHash} {
+			if len(pin) != 64 || strings.ToLower(pin) != pin {
+				return nil, nil, errors.New("invalid handoff pin")
+			}
+			if _, err := hex.DecodeString(pin); err != nil {
+				return nil, nil, errors.New("invalid handoff pin")
+			}
+		}
+		h, err := sess.GetHandoff(in.ExpectedTaskID)
+		if err != nil {
+			return nil, nil, errors.New("handoff unavailable")
+		}
+		res, err := nex.VerifyTaskHandoff(h, in.ExpectedTaskID, in.ExpectedResultHash)
+		if err != nil {
+			return nil, nil, errors.New("handoff verification failed")
+		}
+		return nil, map[string]any{"task_id": res.Lease.TaskID, "result_hash": nex.Hash(res), "outcome": res.Outcome, "head": res.Head}, nil
+	})
+	// Go encodes the signature and participant keys as base64 strings. The
+	// inferred schema expects arrays for byte slices. Decode into the typed
+	// handoff below and let VerifyTaskHandoff validate the nested proof.
+	handoffSchema := v3ToolSchema([]string{"call", "handoff", "expected_task_id", "expected_result_hash"}, map[string]map[string]any{
+		"call": {"type": "string"}, "handoff": {"type": "object"}, "expected_task_id": {"type": "string"}, "expected_result_hash": {"type": "string"},
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "handoff_send", InputSchema: handoffSchema, Description: "Verify an offline Nexum TaskHandoff against expected task and result pins, persist it locally, and send it via a comlink-agreement-v2 handoff envelope over an answered call (transparently chunked if > 60 KiB)."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
 		Call               string          `json:"call"`
 		Handoff            nex.TaskHandoff `json:"handoff"`
 		ExpectedTaskID     string          `json:"expected_task_id"`
