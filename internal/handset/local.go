@@ -198,7 +198,7 @@ func (p *Phone) handshake(c net.Conn, want string) (*localLink, error) {
 		caller, callee = peer, self
 	}
 	transcript, _ := json.Marshal([2]hello{caller, callee})
-	l.epoch = circuit.SessionEpoch("comlink/local/v1/" + string(transcript))
+	l.epoch = circuit.SessionEpoch("github.com/WillBeebe/comlink/local/v1/" + string(transcript))
 	var profile introduction.Profile
 	if v := p.local.profile.Load(); v != nil {
 		profile = *v

@@ -11,3 +11,7 @@ build/
 ios/*.xcodeproj/
 go.work
 go.work.sum
+exchange/_build/
+exchange/deps/
+exchange/comlink_switch
+bin/

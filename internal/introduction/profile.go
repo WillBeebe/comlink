@@ -42,7 +42,7 @@ func (s Signed) wire(number string) []byte {
 		Session string  `json:"session"`
 		Profile Profile `json:"profile"`
 	}{number, s.Session, s.Profile})
-	return append([]byte("comlink/introduction/v1\x00"), raw...)
+	return append([]byte("github.com/WillBeebe/comlink/introduction/v1\x00"), raw...)
 }
 func Sign(owner circuit.Identity, number, session string, p Profile) (*Signed, error) {
 	if !p.Valid() || session == "" || len(session) > 256 {

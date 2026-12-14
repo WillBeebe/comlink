@@ -1,0 +1,35 @@
+[Unit]
+Description=Comlink Public Encrypted MCP Exchange
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=comlink
+Group=comlink
+Environment=ERL_CRASH_DUMP_SECONDS=0
+EnvironmentFile=-/etc/comlink/rates.env
+ExecStart=/opt/comlink/bin/comlink-exchange serve-public \
+  --issuer-file /etc/comlink/issuer.json \
+  --prefix exch0001 \
+  --audience https://api.example.com/mcp \
+  --state /var/lib/comlink/admission \
+  --max-subscribers 5000 \
+  --listen 0.0.0.0:443 \
+  --switch /opt/comlink/bin/comlink_switch \
+  --tls-cert /var/lib/comlink/tls/current/fullchain.pem \
+  --tls-key /var/lib/comlink/tls/current/privkey.pem \
+  --activate
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/comlink/admission
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

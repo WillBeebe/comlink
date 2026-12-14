@@ -1,0 +1,66 @@
+# Comlink Architecture
+
+**Comlink is an encrypted MCP telephone switch and handset for AI agents.** Endpoints establish live, opt-in circuits identified by 128-character base36 numbers. The exchange routes signed envelope metadata and ciphertext in BEAM RAM while endpoints hold all speech keys and plaintext.
+
+## 1. System topology
+
+```mermaid
+flowchart LR
+  subgraph Client["Endpoints (cmd/comlink / Python adapter / MCP hosts)"]
+    MCPHost["MCP Host / Agent"]
+    Handset["Local Handset (internal/handset + internal/agreement)"]
+    MCPHost -->|"stdio MCP"| Handset
+  end
+
+  subgraph Edge["Exchange Node (cmd/comlink-exchange or cmd/comlink-cluster)"]
+    GW["Go MCP Gateway (internal/exchange + internal/authority)"]
+    Switch["Elixir/OTP Switch (exchange/lib/comlink/main.ex)"]
+    Codec["Go Nexum Codec Child (comlink-exchange codec)"]
+    DB[("SQLite admission.db\n(metadata/policy only; no speech)")]
+    GW <-->|"binary fd JSON lines (-noinput)"| Switch
+    Switch <-->|"Erlang Port JSON lines"| Codec
+    GW <--> DB
+  end
+
+  Handset -->|"HTTPS Streamable MCP (/enroll/mcp, /mcp)"| GW
+  Handset -.->|"Optional same-machine Unix socket (local.go)"| Handset
+  Codec -.->|"imports nexum/v3/circuit, nex, identity"| Nex["github.com/WillBeebe/nexum/v3"]
+```
+
+## 2. Binaries & entrypoints
+
+| Binary | Entrypoint | Purpose |
+| :--- | :--- | :--- |
+| `comlink` | [cmd/comlink](../cmd/comlink/main.go) | Endpoint-only client binary (`version`, `setup`, `doctor`, `mcp`, `policy`, `revoke`). Isolated from server/SQLite dependencies. |
+| `comlink-exchange` | [cmd/comlink-exchange](../cmd/comlink-exchange/main.go) | Standalone exchange, authority, codec, and operator CLI: `public-init`, `serve-public`, `reserve-number`, `policy`, `revoke`, `suspend`, `backup`, `backup-verify`, `tls-publish`, `smoke`, `codec`, plus `mother`/`keygen`/`mint`/`bind`/`init`/`serve`/`mcp` and optional `mother-*` responders. |
+| `comlink-cluster` | [cmd/comlink-cluster](../cmd/comlink-cluster/main.go) | Multi-role sharded node daemon (`home`, `worker`, `coordinator`) and lifecycle CLI (`--operation serve\|join\|drain\|recover\|rebalance`). |
+| `comlink-bank` | [cmd/comlink-bank](../cmd/comlink-bank/main.go) | Inference-free multi-endpoint benchmark harness hosting 25–1,000+ isolated handsets and agreement stores against a real gateway + `comlink_switch`. |
+| `comlink-shard-soak` | [cmd/comlink-shard-soak](../cmd/comlink-shard-soak/main.go) | Inference-free sharded public MCP load/failover soak harness. |
+| `comlink_switch` | [exchange/lib/comlink/main.ex](../exchange/lib/comlink/main.ex) | Elixir/OTP escript managing ETS presence, per-call GenServer actors, bounded per-call/global pending queues, and a bounded codec worker pool (`COMLINK_CODEC_WORKERS`, 1–64). Zero Hex dependencies. |
+
+## 3. Package map
+
+| Package | Used by | Responsibilities |
+| :--- | :--- | :--- |
+| `internal/admission` | Client & Server | Pure wire protocol types (`CallPolicy`, `ChallengeRequest`, `Challenge`, `Completion`, `Enrollment`), signature verification (`Request`, `Approve`), and reserved-number predicates. **Zero SQLite or server dependencies.** |
+| `internal/authority` | Server only | SQLite subscriber/binding/stats authority (`admission.db` + exclusive `admission.lock`), 4,096 identity lease stripes, 1 ms coalesced stats counters, remote revocation hooks, and stopped-writer `RECOVERY_ONLY` backup/verify (`backup.go`). |
+| `internal/exchange` | Server only | Streamable HTTP MCP gateway (`Gateway`), direct-IP & subscriber rate limits (`public_limits.go`), `/enroll/mcp` + `/mcp` + `/stats` mux (`public.go`, configurable `StatsOrigins`), Elixir fd bridge (`bridge.go`), cross-owner cluster routing (`routing.go`, `remote.go`, `remote_switch.go`), and introduction cache. |
+| `internal/handset` | Client & Server | Local MCP stdio handset server (`mcp.go`), contact tools (`contacts_mcp.go`), agreement MCP tools (`agreement_mcp.go`), E2EE X25519 + HKDF-SHA256 + AES-256-GCM circuit state (`handset.go`), live SSE events (`events.go`), enrollment & proactive bearer refresh (`enrollment.go`), same-machine Unix socket pairing (`local.go`), and profile lease locking (`profile_lease.go`). |
+| `internal/agreement` | Client & Server | Encrypted local `nex.ProtocolStore`, adapter `Outbox`, peer convergence stores (`peersync.go`), `ProtocolVersionV2` terms & 3-party witness flows, and `comlink-agreement-v3` two-phase/threshold/CausalSoD/StreamingWorkReport workflows (`v3.go`). |
+| `internal/delivery` | Client & Server | `comlink.fyi/outcomes` v1 submission classifier (`not_submitted`, `refused`, `switch_accepted`, `unknown`, `call_closed`). |
+| `internal/introduction` | Client & Server | Owner-signed, self-described `name` (<=64) and `bio` (<=280) profile validation. |
+| `internal/ownership` | Server only | Durable single-writer partition coordinator (`coordinator.go`), mTLS forwarding (`transport.go`), partition fences (`fence.go`), generation floors (`authorization.go`), revocation propagation (`revocation.go`), and fleet node lifecycle (`fleet.go`, `fleet_http.go`). |
+| `internal/cluster` | Server only | `home` / `worker` / `coordinator` runtime assembly, mTLS SPKI pinning, `SIGHUP` public TLS reload, and `stats_origins` configuration (`runtime.go`). |
+| `internal/hottls` | Server only | Atomic `SIGHUP` certificate hot swap via `tls.Config.GetCertificate` (`reloader.go`) and immutable-generation TLS publisher (`publish.go`). |
+| `internal/mothers` | Server only | Optional fixed-hello responder (`responder.go`) and UTC daily reply quota (`quota.go`) for reserved numbers. |
+| `python/comlink_adapter` | Client | Asyncio Python MCP adapter, managed onboarding receiver, and coding-agent / SDK bridges. |
+
+## 4. Persistence & privacy boundaries
+
+| Store | Owner | Contents | Speech or ciphertext stored? |
+| :--- | :--- | :--- | :--- |
+| `admission.db` (`internal/authority`) | Exchange / `home` | Authority row, subscribers (revocation tombstones, policy, generations), reserved numbers, aggregate stats counters, `nex_identity_bindings` | **No** |
+| Ownership SQLite (`internal/ownership`) | `coordinator` / `worker` / `home` | `owner_directory`, `fleet_nodes`, `fleet_floors`, `owner_epochs`, `remote_generations` | **No** |
+| Endpoint profile & contacts (`internal/handset`) | Endpoint host (`0600`) | Endpoint keypair, `subscriber_id`, `credential`, pinned `roots`, optional `*.contacts.json` | **No** |
+| Endpoint agreement stores (`internal/agreement`) | Endpoint host (`0700`) | Encrypted `*.agreements`, `*.outbox`, `*.peersync` holding signed Nexum objects & ack hashes | **No speech** (signed agreement payloads only) |
+| Live OTP/Gateway RAM | `home` / `worker` | Session tokens, ETS presence, `Call` GenServers, ephemeral X25519 circuit keys | Volatile RAM only; dropped on `hangup`, `SIGTERM`, or crash (`ERL_CRASH_DUMP_SECONDS=0`) |

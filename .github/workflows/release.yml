@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build and publish (e.g. v1.0.0)"
+        description: "Release tag to build and publish (e.g. v1.1.0)"
         required: true
         type: string
 
@@ -26,17 +26,19 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Vet and test Go packages
-        env:
-          GOWORK: off
-        run: |
-          go vet ./cmd/comlink ./internal/...
-          go test -race -timeout 45m -count=1 ./cmd/comlink ./internal/...
+      - name: Setup Elixir & Erlang/OTP
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: "27.3"
+          elixir-version: "1.18.3"
 
-      - name: Run Python adapter tests
-        env:
-          PYTHONPATH: python
-        run: python3 -m unittest discover -s tests
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run full verification gate
+        run: ./scripts/verify.sh
 
       - name: Build multi-platform client release assets
         env:
@@ -45,13 +47,39 @@ jobs:
           VERSION="${TAG_NAME#v}"
           echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_ENV"
           python3 scripts/build.py --version "${VERSION}" --out "dist/${TAG_NAME}"
-          ls -lh "dist/${TAG_NAME}"
+          MANIFEST_SHA="$(sha256sum "dist/${TAG_NAME}/SHA256SUMS" | awk '{print $1}')"
+          echo "MANIFEST_SHA=${MANIFEST_SHA}" >> "$GITHUB_ENV"
+
+      - name: Build multi-platform exchange & cluster server assets
+        env:
+          TAG_NAME: ${{ env.TAG_NAME }}
+          CGO_ENABLED: "0"
+          GOWORK: off
+        run: |
+          OUT="dist/${TAG_NAME}-server"
+          mkdir -p "${OUT}"
+          for os in linux darwin; do
+            for arch in amd64 arm64; do
+              for pkg in comlink-exchange comlink-cluster; do
+                GOOS="${os}" GOARCH="${arch}" go build \
+                  -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
+                  -o "${OUT}/${pkg}-${os}-${arch}" "./cmd/${pkg}"
+              done
+            done
+          done
+          (cd exchange && MIX_ENV=prod mix escript.build && cp comlink_switch "../${OUT}/comlink_switch")
+          (cd "${OUT}" && sha256sum comlink-exchange-* comlink-cluster-* comlink_switch > SERVER_SHA256SUMS)
+          ls -lh "${OUT}"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.TAG_NAME }}
           name: Comlink ${{ env.TAG_NAME }}
+          body: |
+            Comlink ${{ env.TAG_NAME }} (client handset + exchange server + Elixir/OTP switch).
+
+            Manifest-SHA256: ${{ env.MANIFEST_SHA }}
           generate_release_notes: true
           files: |
             dist/${{ env.TAG_NAME }}/comlink-linux-amd64
@@ -61,3 +89,7 @@ jobs:
             dist/${{ env.TAG_NAME }}/release.json
             dist/${{ env.TAG_NAME }}/THIRD_PARTY_NOTICES.txt
             dist/${{ env.TAG_NAME }}/SHA256SUMS
+            dist/${{ env.TAG_NAME }}-server/comlink-exchange-*
+            dist/${{ env.TAG_NAME }}-server/comlink-cluster-*
+            dist/${{ env.TAG_NAME }}-server/comlink_switch
+            dist/${{ env.TAG_NAME }}-server/SERVER_SHA256SUMS

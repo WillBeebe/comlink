@@ -142,9 +142,21 @@ type Enrollment struct {
 	Revoked      bool               `json:"revoked"`
 }
 
+func ValidNumber(s string) bool { return numberPattern.MatchString(s) }
+func ValidID(s string) bool     { return idPattern.MatchString(s) }
+
+func (p CallPolicy) Canonical() CallPolicy { return p.canonical() }
+func (r ChallengeRequest) Valid(audience string, now time.Time) bool {
+	return r.valid(audience, now)
+}
+func (c Challenge) Unsigned() Challenge { return c.unsigned() }
+func Wire(domain string, v any) []byte  { return wire(domain, v) }
+func RandomID() (string, error)         { return randomID() }
+func TokenHash(token string) string     { return tokenHash(token) }
+
 func wire(domain string, v any) []byte {
 	raw, _ := json.Marshal(v)
-	return append([]byte("comlink/admission/v1/"+domain+"\x00"), raw...)
+	return append([]byte("github.com/WillBeebe/comlink/admission/v1/"+domain+"\x00"), raw...)
 }
 func (c Challenge) unsigned() Challenge { c.Signature = nil; return c }
 func randomID() (string, error) {

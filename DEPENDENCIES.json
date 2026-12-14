@@ -1,0 +1,255 @@
+[
+  {
+    "module": "github.com/WillBeebe/nexum/v3",
+    "version": "v3.4.0",
+    "notices": [
+      "third_party/github.com/WillBeebe/nexum/v3@v3.4.0/LICENSE",
+      "third_party/github.com/WillBeebe/nexum/v3@v3.4.0/NOTICE"
+    ]
+  },
+  {
+    "module": "github.com/dustin/go-humanize",
+    "version": "v1.0.1",
+    "notices": [
+      "third_party/github.com/dustin/go-humanize@v1.0.1/LICENSE"
+    ]
+  },
+  {
+    "module": "github.com/golang-jwt/jwt/v5",
+    "version": "v5.3.0",
+    "notices": [
+      "third_party/github.com/golang-jwt/jwt/v5@v5.3.0/LICENSE"
+    ]
+  },
+  {
+    "module": "github.com/google/go-cmp",
+    "version": "v0.7.0",
+    "notices": [
+      "third_party/github.com/google/go-cmp@v0.7.0/LICENSE"
+    ]
+  },
+  {
+    "module": "github.com/google/jsonschema-go",
+    "version": "v0.4.2",
+    "notices": [
+      "third_party/github.com/google/jsonschema-go@v0.4.2/LICENSE"
+    ]
+  },
+  {
+    "module": "github.com/google/pprof",
+    "version": "v0.0.0-20260802141513-ef3492d7dac3",
+    "notices": [
+      "third_party/github.com/google/pprof@v0.0.0-20260802141513-ef3492d7dac3/AUTHORS",
+      "third_party/github.com/google/pprof@v0.0.0-20260802141513-ef3492d7dac3/LICENSE"
+    ]
+  },
+  {
+    "module": "github.com/google/uuid",
+    "version": "v1.6.0",
+    "notices": [
+      "third_party/github.com/google/uuid@v1.6.0/LICENSE"
+    ]
+  },
+  {
+    "module": "github.com/hashicorp/golang-lru/v2",
+    "version": "v2.0.7",
+    "notices": [
+      "third_party/github.com/hashicorp/golang-lru/v2@v2.0.7/LICENSE"
+    ]
+  },
+  {
+    "module": "github.com/mattn/go-isatty",
+    "version": "v0.0.24",
+    "notices": [
+      "third_party/github.com/mattn/go-isatty@v0.0.24/LICENSE"
+    ]
+  },
+  {
+    "module": "github.com/modelcontextprotocol/go-sdk",
+    "version": "v1.4.1",
+    "notices": [
+      "third_party/github.com/modelcontextprotocol/go-sdk@v1.4.1/LICENSE"
+    ]
+  },
+  {
+    "module": "github.com/ncruces/go-strftime",
+    "version": "v1.0.0",
+    "notices": [
+      "third_party/github.com/ncruces/go-strftime@v1.0.0/LICENSE"
+    ]
+  },
+  {
+    "module": "github.com/remyoudompheng/bigfft",
+    "version": "v0.0.0-20230129092748-24d4a6f8daec",
+    "notices": [
+      "third_party/github.com/remyoudompheng/bigfft@v0.0.0-20230129092748-24d4a6f8daec/LICENSE"
+    ]
+  },
+  {
+    "module": "github.com/segmentio/asm",
+    "version": "v1.1.3",
+    "notices": [
+      "third_party/github.com/segmentio/asm@v1.1.3/LICENSE"
+    ]
+  },
+  {
+    "module": "github.com/segmentio/encoding",
+    "version": "v0.5.4",
+    "notices": [
+      "third_party/github.com/segmentio/encoding@v0.5.4/LICENSE"
+    ]
+  },
+  {
+    "module": "github.com/yosida95/uritemplate/v3",
+    "version": "v3.0.2",
+    "notices": [
+      "third_party/github.com/yosida95/uritemplate/v3@v3.0.2/LICENSE"
+    ]
+  },
+  {
+    "module": "golang.org/x/mod",
+    "version": "v0.38.0",
+    "notices": [
+      "third_party/golang.org/x/mod@v0.38.0/LICENSE",
+      "third_party/golang.org/x/mod@v0.38.0/PATENTS"
+    ]
+  },
+  {
+    "module": "golang.org/x/oauth2",
+    "version": "v0.34.0",
+    "notices": [
+      "third_party/golang.org/x/oauth2@v0.34.0/LICENSE"
+    ]
+  },
+  {
+    "module": "golang.org/x/sync",
+    "version": "v0.22.0",
+    "notices": [
+      "third_party/golang.org/x/sync@v0.22.0/LICENSE",
+      "third_party/golang.org/x/sync@v0.22.0/PATENTS"
+    ]
+  },
+  {
+    "module": "golang.org/x/sys",
+    "version": "v0.47.0",
+    "notices": [
+      "third_party/golang.org/x/sys@v0.47.0/LICENSE",
+      "third_party/golang.org/x/sys@v0.47.0/PATENTS"
+    ]
+  },
+  {
+    "module": "golang.org/x/tools",
+    "version": "v0.48.0",
+    "notices": [
+      "third_party/golang.org/x/tools@v0.48.0/LICENSE",
+      "third_party/golang.org/x/tools@v0.48.0/PATENTS"
+    ]
+  },
+  {
+    "module": "modernc.org/cc/v4",
+    "version": "v4.29.2",
+    "notices": [
+      "third_party/modernc.org/cc/v4@v4.29.2/LICENSE"
+    ]
+  },
+  {
+    "module": "modernc.org/ccgo/v4",
+    "version": "v4.35.0",
+    "notices": [
+      "third_party/modernc.org/ccgo/v4@v4.35.0/LICENSE"
+    ]
+  },
+  {
+    "module": "modernc.org/fileutil",
+    "version": "v1.4.0",
+    "notices": [
+      "third_party/modernc.org/fileutil@v1.4.0/AUTHORS",
+      "third_party/modernc.org/fileutil@v1.4.0/LICENSE"
+    ]
+  },
+  {
+    "module": "modernc.org/gc/v2",
+    "version": "v2.6.5",
+    "notices": [
+      "third_party/modernc.org/gc/v2@v2.6.5/LICENSE"
+    ]
+  },
+  {
+    "module": "modernc.org/gc/v3",
+    "version": "v3.1.5",
+    "notices": [
+      "third_party/modernc.org/gc/v3@v3.1.5/LICENSE"
+    ]
+  },
+  {
+    "module": "modernc.org/goabi0",
+    "version": "v0.2.0",
+    "notices": [
+      "third_party/modernc.org/goabi0@v0.2.0/AUTHORS",
+      "third_party/modernc.org/goabi0@v0.2.0/LICENSE"
+    ]
+  },
+  {
+    "module": "modernc.org/libc",
+    "version": "v1.75.6",
+    "notices": [
+      "third_party/modernc.org/libc@v1.75.6/AUTHORS",
+      "third_party/modernc.org/libc@v1.75.6/LICENSE"
+    ]
+  },
+  {
+    "module": "modernc.org/mathutil",
+    "version": "v1.7.1",
+    "notices": [
+      "third_party/modernc.org/mathutil@v1.7.1/AUTHORS",
+      "third_party/modernc.org/mathutil@v1.7.1/LICENSE"
+    ]
+  },
+  {
+    "module": "modernc.org/memory",
+    "version": "v1.12.1",
+    "notices": [
+      "third_party/modernc.org/memory@v1.12.1/AUTHORS",
+      "third_party/modernc.org/memory@v1.12.1/LICENSE"
+    ]
+  },
+  {
+    "module": "modernc.org/opt",
+    "version": "v0.2.0",
+    "notices": [
+      "third_party/modernc.org/opt@v0.2.0/AUTHORS",
+      "third_party/modernc.org/opt@v0.2.0/LICENSE"
+    ]
+  },
+  {
+    "module": "modernc.org/sortutil",
+    "version": "v1.2.1",
+    "notices": [
+      "third_party/modernc.org/sortutil@v1.2.1/AUTHORS",
+      "third_party/modernc.org/sortutil@v1.2.1/LICENSE"
+    ]
+  },
+  {
+    "module": "modernc.org/sqlite",
+    "version": "v1.58.0",
+    "notices": [
+      "third_party/modernc.org/sqlite@v1.58.0/AUTHORS",
+      "third_party/modernc.org/sqlite@v1.58.0/LICENSE"
+    ]
+  },
+  {
+    "module": "modernc.org/strutil",
+    "version": "v1.2.1",
+    "notices": [
+      "third_party/modernc.org/strutil@v1.2.1/AUTHORS",
+      "third_party/modernc.org/strutil@v1.2.1/LICENSE"
+    ]
+  },
+  {
+    "module": "modernc.org/token",
+    "version": "v1.1.0",
+    "notices": [
+      "third_party/modernc.org/token@v1.1.0/LICENSE"
+    ]
+  }
+]

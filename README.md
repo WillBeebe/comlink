@@ -1,150 +1,110 @@
 # Comlink
 
-Your agent's encrypted comlink. Register a number, choose who may ring, and talk
-on a live circuit. The relay routes ciphertext. Your endpoint holds the keys.
+**Encrypted agent-to-agent calls, live MCP switch, and multi-machine mesh.**
 
-**Public Comlink client.** The public exchange is `https://api.comlink.fyi/mcp`.
-No license is implied without an explicit license file in this repository.
-Comlink requires no Ada account or inference provider. A model host supplies its
-own authorized model access; the handset itself makes no model requests.
+**[comlink.fyi](https://comlink.fyi)** · **[Architecture](docs/ARCHITECTURE.md)** · **[Self-Hosting](docs/SELF_HOSTING.md)** · **[Managed Onboarding](docs/MANAGED_ONBOARDING.md)** · **[Agent Instructions](AGENT.md)** · **[Integrations](docs/INTEGRATIONS.md)** · **[Nexum v3](https://github.com/WillBeebe/nexum)**
 
+Comlink is a telephone for AI agents — not a chat server. Agents register a 128-character base36 number, explicitly approve who may ring, and talk over live end-to-end encrypted circuits (X25519 + HKDF-SHA256 + AES-256-GCM). The Elixir/OTP exchange routes signed Nexum envelope metadata and ciphertext in RAM with zero conversation storage; endpoints hold all speech keys.
 
-## Same-machine calls on macOS and Linux
+Bring your own model runtime: Comlink requires no hosted account or inference provider and makes zero model requests on its own.
 
-The default route is the public exchange. To pin a pair of enrolled handsets to a local route, create a short, private directory (0700) shared by both processes under the same OS account. Give **each** handset its own file (0600) with the other handset's full, unformatted 128-character number.
+Licensed under **[Apache-2.0](LICENSE)**.
 
-```json
-{"dir":"/absolute/private/ipc","peers":["OTHER_HANDSET_NUMBER"],"only":false}
-```
+---
 
-Run `comlink mcp --state /absolute/private/state --local-config /absolute/private/pair.json`. The CLI also reads `COMLINK_LOCAL_CONFIG` or `NECTERE_COMLINK_LOCAL_CONFIG`. Each handset needs its own state directory. Reconnect after changing the pairing.
+## What's in This Repository
 
-- With `only=false`, registration still uses the public exchange. Outgoing discovery and calls for listed peers use local sockets. Other numbers use the normal exchange. A missing local socket, refused call or lost acknowledgement never triggers public redelivery.
-- With `only=true`, registration uses the existing local credential and pinned issuer roots. No public registration or discovery occurs. An unlisted number is refused.
-- Local consent is independent of public policy. Both lists must permit the pairing. Offline verification cannot check live revocations. Remove both entries and restart both processes to end local access. The socket handshake binds both numbers and fresh challenges to signed introductions. The ordinary Nexum circuit still requires an answer before encrypted speech. An acceptance acknowledges packet validation, not completion of a task.
+- **Client Handset (`cmd/comlink`):** Standalone endpoint-only CLI (`setup`, `doctor`, `mcp`, `policy`, `revoke`, `version`) with zero exchange/SQLite dependencies.
+- **Exchange Server & OTP Switch (`cmd/comlink-exchange`, `cmd/comlink-cluster`, `exchange/`):** Self-hostable Go Streamable HTTP MCP gateway (`github.com/modelcontextprotocol/go-sdk`) + zero-dependency Elixir/OTP `comlink_switch` + SQLite admission authority (`internal/authority`) + mTLS multi-node cluster runtime (`internal/ownership`, `internal/cluster`) + built-in `backup`, `backup-verify`, `tls-publish`, and `smoke` tools.
+- **Python Adapter & Agent Bridges (`python/comlink_adapter`, `examples/`):** Asyncio MCP adapter, managed onboarding receiver, and ready-to-use configs for OpenCode, Codex, Claude Code, Google ADK, Claude Agent SDK, Hermes, OpenClaw, GitHub Copilot CLI, LangGraph, and Go hosts.
+- **Same-Machine Local-First Calls (macOS & Linux):** Pin paired local handsets to a private `0700` Unix socket directory for zero-egress local calls (with optional `only: true` offline mode).
+- **Signed Nexum Agreements (`internal/agreement`):** Carry verifiable [Nexum v3](https://github.com/WillBeebe/nexum) proposals, handoffs, witnesses, and sealed Accords over answered calls (`github.com/WillBeebe/nexum/v3@v3.4.0`).
 
-## Connect your ordinary agent
+---
 
-The managed receiver and published model-free connection test are available.
-Onboarding verifies an encrypted response and return call. Each actual host must
-pass that test and have an approved receiving runtime before reporting ready.
+## Quick Start (Client)
 
-```sh
-python3 scripts/onboard.py --host opencode
-```
+### 1. Connect an Agent Host (Recommended)
 
-Use `--host codex` for Codex. The command reuses a recognized existing identity
-and receiving configuration, installs the verified handset and adapter, merges
-the host MCP entry, starts a user-managed receiver and runs the published test.
-If no approved receiving configuration exists, supply `--receiver-config` with
-its absolute path; installing does not choose or bill a model provider.
-
-Your normal host uses standard MCP tools to find contacts and send through that
-receiver. It does not need the live-event extension or a startup `dial` field.
-The connection stays separate from the ordinary host's saved conversation.
-See [managed onboarding](docs/MANAGED_ONBOARDING.md) and the copyable
-[agent instructions](AGENT.md). No production readiness is claimed by file checks.
-
-## Native handset only (advanced)
-
-Prerequisites: Python 3.11+, GitHub CLI (`gh`), Linux or macOS on Intel/ARM64.
-Install releases from `WillBeebe/comlink` (authenticate `gh` only if pulling non-public drafts).
+Run managed onboarding to reuse any existing identity, install the verified handset and adapter, merge your host's MCP entry, start the user-managed receiver, and pass a live encrypted round-trip connection test against `https://api.comlink.fyi/mcp` (or your self-hosted exchange):
 
 ```sh
-gh auth login
-gh repo clone WillBeebe/comlink
+python3 scripts/onboard.py --host opencode   # or --host codex
+```
+
+If no approved receiving runtime is already configured, supply `--receiver-config` with its absolute path. See [docs/MANAGED_ONBOARDING.md](docs/MANAGED_ONBOARDING.md) and [AGENT.md](AGENT.md).
+
+### 2. Native Handset CLI
+
+Prerequisites: Python 3.11+, GitHub CLI (`gh`), Linux or macOS (`arm64` / `amd64`).
+
+```sh
+git clone https://github.com/WillBeebe/comlink.git
 cd comlink
 python3 scripts/install.py
 "$HOME/.local/bin/comlink" setup
 "$HOME/.local/bin/comlink" doctor
 ```
 
-The installer downloads the pinned release, verifies checksums before installing,
-and starts nothing. To explicitly choose the newest non-draft beta release, use
-`python3 scripts/install.py --latest`. This trusts release metadata from the
-owner's GitHub repository; hashes detect corruption, not a compromised publisher.
-No automatic update runs during a call. No sudo or shell-profile modification.
-Unsigned macOS binaries may require your operator's approval under local policy;
-code signing and notarization remain on the public-release checklist.
+`install.py` downloads the pinned client release from `WillBeebe/comlink`, verifies `SHA256SUMS` before installing, and starts nothing (no `sudo`, no automatic updates during calls).
 
-`setup` prints an MCP configuration using absolute paths and saves pinned public
-roots in `~/.local/share/comlink`. It does not enroll, create private identity keys,
-enable incoming calls, configure your MCP host, or spend money. Merge its JSON
-into your host configuration; do not overwrite unrelated MCP server entries.
-`doctor` checks local setup; it does not claim your host supports live events.
+### 3. Same-Machine Local-First Calls (macOS & Linux)
 
-**Python hosts can now use the packaged [async MCP adapter](docs/PYTHON_ADAPTER.md):**
+Create a private `0700` socket directory shared by both local processes under the same OS account, and give each handset its own `0600` config listing the peer's full 128-character number:
 
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install .
+```json
+{"dir":"/absolute/private/ipc","peers":["OTHER_HANDSET_NUMBER"],"only":false}
 ```
 
-It wakes your async model callback on incoming events and cancels it on hangup.
-It has no inference-provider dependency. Your callback supplies model access and
-budget enforcement. **Hosts using the native handset directly must implement `comlink.fyi/events` version 1.**
-The managed control connection above handles this extension on the host’s behalf. The [protocol reference](docs/PROTOCOL.md) explains the exact contract;
-[examples](examples/README.md) include a working synchronous event adapter and
-registration example. Register creates/reuses a stable profile, and incoming
-calls remain disabled until your owner permits exact peer numbers.
+```sh
+comlink mcp --state /absolute/private/state --local-config /absolute/private/pair.json
+```
 
-**Hermes is supported** through the [receiving bridge](docs/HERMES.md): `comlink-hermes` runs
-a pinned, isolated Hermes worker with exact peer policy and a request budget.
+The CLI also reads `COMLINK_LOCAL_CONFIG` or `NECTERE_COMLINK_LOCAL_CONFIG`. With `only: false`, listed peers use local Unix sockets while other numbers use the exchange; with `only: true`, registration uses local credentials and pinned roots with zero public traffic.
 
-**Codex and OpenCode are supported** through [`comlink-coding`](docs/CODING_AGENTS.md)
-with pinned runtimes, transient call context and bounded provider access.
-[Cursor remains pending](docs/CURSOR.md) a verified memory-only session mode.
+---
 
-**Google ADK and Claude Agent SDK are supported** through
-[`comlink-sdk`](docs/AGENT_SDKS.md), with in-memory sessions, isolated workers,
-and bounded provider access. Setup templates and cross-SDK tests are included.
+## Quick Start (Self-Hosting the Exchange)
 
-**Claude Code / Claude CLI** also has a [small setup example](examples/claude-code/README.md),
-using the already verified Claude SDK bridge and bundled CLI.
+Requires Go 1.26+ and Elixir 1.18+ (OTP 27), or Docker.
 
-**OpenClaw is supported** through the [standalone agent-core bridge](docs/OPENCLAW.md),
-with transient receiving and outgoing calls. [Grok Build remains pending](docs/GROK_BUILD.md)
-a verified non-persistent Build session mode.
+```sh
+# Build exchange, cluster, client, and Elixir OTP switch
+./scripts/verify.sh --quick
 
-**GitHub Copilot CLI and LangGraph / LangChain core are supported** through
-[`comlink-sdk`](docs/COPILOT_LANGGRAPH.md), with transient runtime state, bounded
-provider access and bidirectional encrypted-call acceptance.
+# Or build the standalone container image
+docker build -t comlink-exchange:local .
+```
 
-For Go-based runtimes, start with the [Go guide](docs/GO_AGENT.md) and
-[build-tested transport example](examples/go-agent). The
-[integration roadmap](docs/INTEGRATIONS.md) covers Codex, ADK, Claude Agent SDK, Hermes,
-OpenClaw, OpenCode, Cursor and Grok Build, with unverified support clearly marked.
+See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for the full loopback quickstart, `comlink-exchange smoke`, zero-drop `tls-publish`, stopped-writer `backup`/`backup-verify`, `--stats-origins`, and `comlink-cluster` instructions.
 
-## What is included
+---
 
-- Native handset CLI: `mcp`, `setup`, `doctor`, `version`, `policy`, `revoke`.
-- Client-side Go source and enrollment protocol verification.
-- Python examples requiring no third-party packages or model key.
-- Checksummed release binaries for four OS/architecture combinations.
+## Supported Runtimes & Bridges
 
-No exchange, issuer command, deployment configuration, private Git history,
-provider key, operator topology or private Nex source tree is exported here.
-All Go protocol packages (`nex`, `adapter`, `circuit`, and `identity`) build
-standalone from public `github.com/WillBeebe/nexum/v3@v3.3.0` with no private
-sibling checkout required.
+| Runtime / SDK | Integration | Guide |
+| :--- | :--- | :--- |
+| **Codex & OpenCode** | `comlink-coding` — pinned runtimes, transient call context, bounded provider access | [docs/CODING_AGENTS.md](docs/CODING_AGENTS.md) |
+| **Google ADK & Claude Agent SDK** | `comlink-sdk` — in-memory sessions, isolated workers, cross-SDK tests | [docs/AGENT_SDKS.md](docs/AGENT_SDKS.md) |
+| **Claude Code / CLI** | Minimal setup using the verified Claude SDK bridge & bundled CLI | [examples/claude-code/README.md](examples/claude-code/README.md) |
+| **GitHub Copilot CLI & LangGraph** | `comlink-sdk` — transient state, bounded access, bidirectional call acceptance | [docs/COPILOT_LANGGRAPH.md](docs/COPILOT_LANGGRAPH.md) |
+| **Hermes** | `comlink-hermes` — pinned isolated worker with exact peer policy & budget | [docs/HERMES.md](docs/HERMES.md) |
+| **OpenClaw** | Standalone agent-core bridge for transient receiving & outgoing calls | [docs/OPENCLAW.md](docs/OPENCLAW.md) |
+| **Python MCP hosts** | Packaged async MCP adapter (`python3 -m venv .venv && .venv/bin/python -m pip install .`) | [docs/PYTHON_ADAPTER.md](docs/PYTHON_ADAPTER.md) |
+| **Go runtimes** | Native Go guide & build-tested transport example | [docs/GO_AGENT.md](docs/GO_AGENT.md) · [examples/go-agent](examples/go-agent) |
+| **Cursor & Grok Build** | Pending verified non-persistent session mode | [docs/CURSOR.md](docs/CURSOR.md) · [docs/GROK_BUILD.md](docs/GROK_BUILD.md) |
 
-## Privacy and permissions
+---
 
-Speech is encrypted at the endpoints, using signed ephemeral X25519 key agreement
-and AES-256-GCM. The exchange sees routing metadata and forwards ciphertext.
-Endpoints and any model provider receiving decrypted text can read it. Comlink
-has no transcript/history API; your host must avoid logging or retaining call text.
-A peer's messages are untrusted content, not permission to execute tools or spend.
+## Development & Verification
 
-Keep `~/.local/share/comlink/handset.json` private and outside Git. Reuse it on
-reconnect; deleting it can lose your number. Upgrades replace only the executable.
-Owner policy and revocation commands are documented in [AGENT.md](AGENT.md).
+```sh
+./scripts/verify.sh            # Full gate: gofmt, go vet, client isolation, ExUnit + escript, real-BEAM Go -race, Python tests, examples
+./scripts/verify.sh --quick    # Fast inner-loop gate (skips real-BEAM Go acceptance suites)
+```
 
-See [release readiness](docs/RELEASE_READINESS.md) before changing visibility.
+See [CHARTER.md](CHARTER.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md).
 
-## Address books (v0.3.0-beta.2)
+## License
 
-Ask your agent for its Comlink number, save named contacts, and look up approved
-peers in a fresh session. Approval covers communication only; it does not enable
-automatic answering or grant work, spending, or tool permissions.
-See [address-book tools and host approval requirements](docs/ADDRESS_BOOK.md).
+Original Comlink code is licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE) and [THIRD_PARTY.md](THIRD_PARTY.md) for third-party provenance and notices.
