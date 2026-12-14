@@ -602,11 +602,13 @@ func (s *Session) twoPhaseViewLocked(st TwoPhaseAccordState) (TwoPhaseAccordView
 
 func (s *Session) ensureLivePreFreezeLocked(st TwoPhaseAccordState) (*nex.TwoPhaseSealedAccord, error) {
 	id := st.Bundle.Spec.AccordID
-	if acc, ok := s.twoPhaseLive[id]; ok {
-		return acc, nil
-	}
+	// A peer can freeze proposals while this process has an open accord cached.
+	// The persisted phase takes precedence, including after a session restart.
 	if st.Bundle.Freeze != nil || st.Phase != nex.TwoPhaseOpenProposals {
 		return nil, nex.ErrTwoPhasePhase
+	}
+	if acc, ok := s.twoPhaseLive[id]; ok {
+		return acc, nil
 	}
 	acc, err := nex.NewTwoPhaseSealedAccord(st.Bundle.Spec)
 	if err != nil {
@@ -762,7 +764,7 @@ func (s *Session) ProposeTwoPhaseOption(accordID string, opt nex.AccordOption, p
 		return TwoPhaseAccordView{}, nil, err
 	}
 	st.Phase = acc.Phase()
-	st.Bundle = acc.Bundle()
+	st.Bundle.Proposals = acc.Bundle().Proposals
 	if err := s.saveTwoPhaseStateLocked(st); err != nil {
 		return TwoPhaseAccordView{}, nil, err
 	}
@@ -792,18 +794,35 @@ func (s *Session) AttestTwoPhaseEvidence(accordID string, payload nex.AttestPayl
 	if err != nil {
 		return TwoPhaseAccordView{}, nil, err
 	}
-	acc, ok := s.twoPhaseLive[accordID]
-	if !ok {
+	if st.Phase != nex.TwoPhaseOpenProposals && st.Phase != nex.TwoPhaseSealedVoting {
+		return TwoPhaseAccordView{}, nil, nex.ErrTwoPhasePhase
+	}
+	for _, prior := range st.Bundle.Attests {
+		if prior.Payload.EvidenceID == payload.EvidenceID {
+			return TwoPhaseAccordView{}, nil, nex.ErrTwoPhasePhase
+		}
+	}
+	acc := s.twoPhaseLive[accordID]
+	if st.Phase == nex.TwoPhaseSealedVoting && (acc == nil || acc.Phase() != st.Phase) {
+		// A remote freeze has no local tally object. Use Nexum to validate
+		// and sign the evidence without caching a new, open accord.
+		acc, err = nex.NewTwoPhaseSealedAccord(st.Bundle.Spec)
+		if err != nil {
+			return TwoPhaseAccordView{}, nil, err
+		}
+	}
+	if acc == nil {
 		return TwoPhaseAccordView{}, nil, nex.ErrTwoPhasePhase
 	}
 	if _, err := acc.AttestEvidence(s.identity, payload, height); err != nil {
 		return TwoPhaseAccordView{}, nil, err
 	}
-	st.Bundle = acc.Bundle()
-	if len(st.Bundle.Attests) == 0 {
+	attests := acc.Bundle().Attests
+	if len(attests) == 0 {
 		return TwoPhaseAccordView{}, nil, nex.ErrAccordEvidence
 	}
-	at := st.Bundle.Attests[len(st.Bundle.Attests)-1]
+	at := attests[len(attests)-1]
+	st.Bundle.Attests = append(st.Bundle.Attests, at)
 	cmdHash, err := hashV3Object(nex.TwoPhaseAttestSignDomain, at)
 	if err != nil {
 		return TwoPhaseAccordView{}, nil, err
@@ -849,7 +868,7 @@ func (s *Session) FreezeTwoPhaseProposals(accordID string, freezeTimestamp int64
 		return TwoPhaseAccordView{}, nil, err
 	}
 	st.Phase = acc.Phase()
-	st.Bundle = acc.Bundle()
+	st.Bundle.Freeze = acc.FreezeCommitment()
 	if err := s.saveTwoPhaseStateLocked(st); err != nil {
 		return TwoPhaseAccordView{}, nil, err
 	}
@@ -1482,7 +1501,7 @@ func (s *Session) incomingTwoPhaseProposeLocked(env Envelope, rawPlain []byte) (
 		return nil, err
 	}
 	st.Phase = acc.Phase()
-	st.Bundle = acc.Bundle()
+	st.Bundle.Proposals = acc.Bundle().Proposals
 	if err := s.saveTwoPhaseStateLocked(st); err != nil {
 		return nil, err
 	}
@@ -1689,6 +1708,8 @@ func (s *Session) incomingTwoPhaseFreezeLocked(env Envelope, _ []byte) ([]byte, 
 	if err := s.saveTwoPhaseStateLocked(st); err != nil {
 		return nil, err
 	}
+	// The pre-freeze cache can no longer represent the persisted state.
+	delete(s.twoPhaseLive, spec.AccordID)
 	ack := AckPayload{ProtocolID: env.ProtocolID, CommandHash: env.CommandHash, ReceiptHead: f.CommitmentDigest, Phase: string(st.Phase)}
 	_, _ = s.markV3PeerAckLocked(env.ProtocolID, env.Sender.ID(), ack)
 	return s.signAckEnvelopeLocked(ack)

@@ -1,5 +1,5 @@
-github.com/WillBeebe/nexum/v3 v3.3.0 h1:Y5wOiYQX7M7verlEHnrIWcoveQpMVxbyXRwimFTS8OI=
-github.com/WillBeebe/nexum/v3 v3.3.0/go.mod h1:WBF1+VwuOPjmHy+Og6cBJx82S794AGS9+gN+9pARu5E=
+github.com/WillBeebe/nexum/v3 v3.4.0 h1:G/IM4EJPZuOJUu8W901qnRj1P/HsWLJ+OmrxDdWH9dQ=
+github.com/WillBeebe/nexum/v3 v3.4.0/go.mod h1:WBF1+VwuOPjmHy+Og6cBJx82S794AGS9+gN+9pARu5E=
 github.com/golang-jwt/jwt/v5 v5.3.0 h1:pv4AsKCKKZuqlgs5sUmn4x8UlGa0kEVt/puTpKx9vvo=
 github.com/golang-jwt/jwt/v5 v5.3.0/go.mod h1:fxCRLWMO43lRc8nhHWY6LGqRcf+1gQWArsqaEUEa5bE=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=

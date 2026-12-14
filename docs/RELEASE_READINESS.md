@@ -1,43 +1,36 @@
 # Release readiness
 
-- Owner selects a source license; none is invented by this export.
-- Nex's client protocol dependency is separated from its private core for Go
-  source builds: root `go.mod` resolves public
-  `github.com/WillBeebe/nexum/v3@v3.3.0` with no sibling Nex checkout or
+- Licensed under [Apache-2.0](../LICENSE); see [NOTICE](../NOTICE) and [THIRD_PARTY.md](../THIRD_PARTY.md).
+- Root `go.mod` resolves public `github.com/WillBeebe/nexum/v3@v3.4.0` with no local
   `replace` directive (enforced by `scripts/build.py`).
-- Review linked Nex dependencies/initializers and third-party notices. Do not
+- Client isolation: `./cmd/comlink` builds strictly from endpoint packages with no
+  SQLite, exchange, ownership, or cluster dependencies (enforced by CI).
+- Review linked Nexum dependencies/initializers and third-party notices. Do not
   infer that stripping symbols removes bundled code or constitutes protection.
 - Sign/notarize macOS executables and add independently verifiable release signing.
-- The Python asyncio MCP adapter now provides event handling and bounded callback
+- The Python asyncio MCP adapter provides event handling and bounded callback
   lifecycle. Complete a fresh-user model integration acceptance; the packaged
   generic callbacks do not supply provider access or spending enforcement.
-  Hermes, Codex, OpenCode, ADK, Claude Agent SDK, OpenClaw, Copilot CLI and LangGraph now pass real-runtime/synthetic-provider circuit tests,
+  Hermes, Codex, OpenCode, ADK, Claude Agent SDK, OpenClaw, Copilot CLI and LangGraph pass real-runtime/synthetic-provider circuit tests,
   with per-launch request caps; hosted-provider and fresh-user acceptance remain.
 - Cursor remains pending a verified memory-only session mode; see `CURSOR.md`.
-- Exercise Windows support before offering it; the beta supports Linux/macOS only.
-- Verify clean-machine private/public download flows on every advertised platform.
+- Exercise Windows support before offering it; releases support Linux/macOS only.
+- Verify clean-machine download flows on every advertised platform.
 - Keep updates explicit, preserve profiles, and never restart a live call to update.
 - Keep incoming calls opt-in. No automatic provider configuration or spending.
 
-The existing private Origin service repository and Nex source tree remain private.
-Changing this repository's visibility does not authorize their publication.
-
 ## Reproduce a standalone build
 
-With Go 1.26 or newer and this checkout (no private sibling Nex checkout required; uses public `github.com/WillBeebe/nexum/v3@v3.3.0`):
+With Go 1.26+, Elixir 1.18+ (OTP 27), and Python 3.11+ (using public `github.com/WillBeebe/nexum/v3@v3.4.0`):
 
 ```sh
-GOWORK=off go test -race ./cmd/comlink ./internal/...
-GOWORK=off go vet ./cmd/comlink ./internal/...
-PYTHONPATH=python python3 -m unittest discover -s tests
-python3 scripts/build.py --version 1.0.0 --out dist/v1.0.0
+./scripts/verify.sh
+python3 scripts/build.py --version 1.1.0 --out dist/v1.1.0
 ```
 
-The build strips local paths/VCS embedding, disables CGO, gathers notices, and
-writes four executables plus `release.json`, `THIRD_PARTY_NOTICES.txt`,
-`SHA256SUMS`, and `candidate-release-lock.json` under the output directory (for
-example, ignored `dist/`). It does not update `release-lock.json`, which should
-be pinned only after release publication (currently `v1.0.0`). Source archives
-and Nex packages are not release assets. The build does not publish or enroll.
-Beta 0.3.0-beta.1 was tested on macOS ARM64 with a local Elixir exchange; other
-platform binaries were cross-compiled and require native clean-machine validation.
+`scripts/build.py` strips local paths/VCS embedding, disables CGO, gathers notices, and
+writes the four client executables plus `release.json`, `THIRD_PARTY_NOTICES.txt`,
+`SHA256SUMS`, and `candidate-release-lock.json` under the output directory.
+It does not update `release-lock.json`, which should be pinned only after release publication.
+Server binaries (`comlink-exchange`, `comlink-cluster`, and `comlink_switch`) ship under a
+separate `SERVER_SHA256SUMS` manifest so `scripts/install.py` client verification remains unchanged.

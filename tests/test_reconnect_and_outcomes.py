@@ -351,7 +351,8 @@ class BackoffAndOutcomesTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_managed_receiver_accepts_outcomes_envelope(self):
         with tempfile.TemporaryDirectory() as tmp:
-            r = Receiver({'state': tmp})
+            # macOS may put the fixture under /var, a symlink to /private/var.
+            r = Receiver({'state': Path(tmp).resolve()})
 
             class StubLink:
                 async def tool(self, name, **args):

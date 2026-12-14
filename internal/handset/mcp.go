@@ -20,6 +20,11 @@ func Serve(ctx context.Context, cfg Config, endpoint, token, ca string, profile 
 	return ServeWithHeight(ctx, cfg, endpoint, token, ca, nil, profile...)
 }
 
+// ServeWithMaxCalls exposes text tools over local stdio with opt-in multi-call capacity (1..128).
+func ServeWithMaxCalls(ctx context.Context, cfg Config, endpoint, token, ca string, maxCalls int, profile ...string) error {
+	return serveProviderWithOptions(ctx, func(context.Context) (Config, string, error) { return cfg, token, nil }, endpoint, ca, &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout}, nil, maxCalls, profile...)
+}
+
 // ServeWithHeight wires an authoritative host-supplied read-only height source for ProtocolVersionV2 agreements.
 func ServeWithHeight(ctx context.Context, cfg Config, endpoint, token, ca string, heightFn func() uint64, profile ...string) error {
 	// This dedicated handset process owns both pipe ends. The SDK's default
