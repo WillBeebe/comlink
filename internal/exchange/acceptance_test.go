@@ -604,6 +604,31 @@ func (r *acceptanceRig) handset(t *testing.T, identity *acceptanceAgent) *accept
 	return a
 }
 
+func requireHandsetTools(t *testing.T, tools *mcp.ListToolsResult) {
+	t.Helper()
+	found := map[string]bool{}
+	for _, tool := range tools.Tools {
+		found[tool.Name] = true
+	}
+	expected := []string{
+		"register", "dial", "answer", "reject", "say", "hangup", "whois",
+		"update_profile", "my_number", "contacts_list", "contacts_save", "contacts_remove",
+		"agreement_open", "agreement_apply", "agreement_view", "agreement_reconcile",
+		"agreement_broadcast", "accord_open", "accord_apply", "accord_view", "handoff_send", "handoff_verify",
+		"twophase_open", "twophase_propose", "twophase_attest", "twophase_freeze",
+		"twophase_vote", "twophase_threshold_partial", "twophase_tally", "twophase_view",
+		"causal_sod_verify", "streaming_report_verify",
+	}
+	for _, name := range expected {
+		if !found[name] {
+			t.Fatalf("missing handset tool %s", name)
+		}
+	}
+	if len(found) != len(expected) || len(tools.Tools) != len(expected) {
+		t.Fatalf("expected %d unique handset tools, got %d entries: %v", len(expected), len(tools.Tools), found)
+	}
+}
+
 func TestMCPHandsetProcesses(t *testing.T) {
 	r := acceptanceStart(t)
 	a, b := r.handset(t, r.a), r.handset(t, r.b)
@@ -611,26 +636,7 @@ func TestMCPHandsetProcesses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := map[string]bool{}
-	for _, tool := range tools.Tools {
-		found[tool.Name] = true
-	}
-	for _, name := range []string{
-		"register", "dial", "answer", "reject", "say", "hangup", "whois",
-		"update_profile", "my_number", "contacts_list", "contacts_save", "contacts_remove",
-		"agreement_open", "agreement_apply", "agreement_view", "agreement_reconcile",
-		"agreement_broadcast", "accord_open", "accord_apply", "accord_view", "handoff_send",
-		"twophase_open", "twophase_propose", "twophase_attest", "twophase_freeze",
-		"twophase_vote", "twophase_threshold_partial", "twophase_tally", "twophase_view",
-		"causal_sod_verify", "streaming_report_verify",
-	} {
-		if !found[name] {
-			t.Fatalf("missing handset tool %s", name)
-		}
-	}
-	if len(found) != 31 {
-		t.Fatal("unexpected handset tools")
-	}
+	requireHandsetTools(t, tools)
 	var opened delivery.Envelope
 	if err := acceptanceTool(r.ctx, a, "dial", map[string]string{"to": b.credential.Number}, &opened); err != nil || opened.Outcome != delivery.SwitchAccepted || opened.Call == "" {
 		t.Fatal(err, opened)

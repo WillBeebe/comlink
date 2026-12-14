@@ -407,7 +407,8 @@ func TestPublicStdioLocalEnrollment(t *testing.T) {
 		t.Fatal("local stable profile", err)
 	}
 	listed, err := session.ListTools(ctx, nil)
-	if err != nil || len(listed.Tools) != 31 {
-		t.Fatal("local tool surface changed", err)
+	if err != nil {
+		t.Fatal(err)
 	}
+	requireHandsetTools(t, listed)
 }
