@@ -104,15 +104,20 @@ func makeClusterPKI(t *testing.T, dir string, names ...string) map[string]testCe
 	return out
 }
 
-func reservePort(t *testing.T) string {
+// Keep every listener open until all addresses have been selected. Releasing
+// them one at a time lets the OS reuse a peer's TLS port for public HTTP.
+func reservePorts(t *testing.T, count int) []string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	addrs := make([]string, count)
+	for i := range addrs {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		addrs[i] = ln.Addr().String()
 	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-	return addr
+	return addrs
 }
 
 func TestLoadAndRunValidation(t *testing.T) {
@@ -207,9 +212,8 @@ func TestHomeRoleExitsWhenLocalSwitchDies(t *testing.T) {
 	if err := os.WriteFile(fakeSwitch, []byte("#!/bin/sh\nprintf '{\"ready\":true}\\n'\nsleep 0.15\nexit 1\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	coordAddr := reservePort(t)
-	homeAddr := reservePort(t)
-	publicAddr := reservePort(t)
+	addrs := reservePorts(t, 3)
+	coordAddr, homeAddr, publicAddr := addrs[0], addrs[1], addrs[2]
 	peers := map[string]Peer{
 		"coord": {URL: "https://" + coordAddr, SPKI: pki["coord"].spkiHex, Role: "coordinator"},
 		"home1": {URL: "https://" + homeAddr, SPKI: pki["home1"].spkiHex, Role: "home"},
@@ -271,11 +275,8 @@ func TestClusterTopologyJoinStatsDrainAndShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	coordAddr := reservePort(t)
-	worker1Addr := reservePort(t)
-	worker2Addr := reservePort(t)
-	homeAddr := reservePort(t)
-	publicAddr := reservePort(t)
+	addrs := reservePorts(t, 5)
+	coordAddr, worker1Addr, worker2Addr, homeAddr, publicAddr := addrs[0], addrs[1], addrs[2], addrs[3], addrs[4]
 
 	peers := map[string]Peer{
 		"coord":   {URL: "https://" + coordAddr, SPKI: pki["coord"].spkiHex, Role: "coordinator"},
