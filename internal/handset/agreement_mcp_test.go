@@ -243,7 +243,7 @@ func TestV3MCPToolsOfflineAndEndToEndCircuit(t *testing.T) {
 		profPath := filepath.Join(dir, suffix+".json")
 		ct, st := mcp.NewInMemoryTransports()
 		go func() {
-			_ = ServeTransportWithHeight(ctx, cfg, srv.URL+"/mcp", "", "", st, nil, profPath)
+			_ = ServeTransportWithHeight(ctx, cfg, srv.URL+"/mcp", "", "", st, func() uint64 { return 1 }, profPath)
 		}()
 		ev := make(chan LiveEvent, 128)
 		mc := mcp.NewClient(&mcp.Implementation{Name: "test-v3-" + suffix, Version: "2.4.1"}, &mcp.ClientOptions{
@@ -312,6 +312,30 @@ func TestV3MCPToolsOfflineAndEndToEndCircuit(t *testing.T) {
 	waitEvent(bob, "ring")
 	callTool(bob, "answer", map[string]any{"call": callID}, false)
 	waitEvent(alice, "answer")
+
+	// An answered call can authenticate a locally stored specification. A
+	// caller cannot ask a handset to vouch for arbitrary supplied hashes.
+	var opened agreementToolResult
+	args := map[string]any{"call": callID, "purpose": "compute", "outcome": "file", "scope": "build", "nonce": "test-compute",
+		"terms": map[string]any{"version": 2, "task_id": nex.Hash("example"), "generation": 2, "specification_hash": nex.Hash("job"), "limits_hash": nex.Hash("limits")}}
+	if err := json.Unmarshal(callTool(alice, "agreement_open", args, false), &opened); err != nil {
+		t.Fatal(err)
+	}
+	waitEvent(bob, "agreement")
+	lookup := map[string]any{"call": callID, "protocol_id": opened.Agreement.AgreementID}
+	var binding struct {
+		Spec nex.ProtocolSpec `json:"spec"`
+		Self string           `json:"self_id"`
+		Peer string           `json:"peer_id"`
+	}
+	if err := json.Unmarshal(callTool(bob, "agreement_view", lookup, false), &binding); err != nil {
+		t.Fatal(err)
+	}
+	if binding.Self != bob.pub.ID() || binding.Peer != alice.pub.ID() || binding.Spec.TaskID != nex.Hash("example") || binding.Spec.Generation != 2 || nex.Hash(binding.Spec) != opened.Agreement.AgreementID || binding.Spec.Roles[1].LimitsHash != nex.Hash("limits") {
+		t.Fatalf("unexpected call binding: %+v", binding)
+	}
+	lookup["call"] = "unanswered"
+	callTool(bob, "agreement_view", lookup, true)
 
 	// 1. CausalSoD verification (offline + invalid rejection + over live call).
 	_, carolPub := func() (nex.Identity, nex.Public) { id, _ := nex.NewIdentity(); p, _ := id.Public(); return id, p }()

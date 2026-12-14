@@ -157,10 +157,11 @@ func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		fillAgreementView(sess, in.ProtocolID, &out)
 		return agreementResult(out)
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "agreement_view", Description: "Read the local Protocol view and per-peer cryptographic convergence status. Completion is not work success; work_succeeded is true only when the resolution accepted the work."}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
+	mcp.AddTool(server, &mcp.Tool{Name: "agreement_view", Description: "Read the local Protocol view and per-peer cryptographic convergence status. Supply call to also retrieve the stored specification and participant IDs bound to this answered call. Completion is not work success; work_succeeded is true only when the resolution accepted the work."}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		ProtocolID string `json:"protocol_id"`
+		Call       string `json:"call,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
-		_, sess, err := agreementSession(get)
+		p, sess, err := agreementSession(get)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -169,7 +170,28 @@ func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 			return nil, nil, err
 		}
 		conv, _ := sess.PeerConvergence(in.ProtocolID)
-		return nil, map[string]any{"view": view, "work_succeeded": work, "peer_convergence": conv}, nil
+		out := map[string]any{"view": view, "work_succeeded": work, "peer_convergence": conv}
+		if in.Call != "" {
+			peer, _, err := p.acceptedPeer(in.Call)
+			if err != nil {
+				return nil, nil, err
+			}
+			bundle, err := sess.ExportBundle(in.ProtocolID)
+			if err != nil {
+				return nil, nil, err
+			}
+			self := p.Config.Credential.Owner.ID()
+			var haveSelf, havePeer bool
+			for _, party := range bundle.Spec.Participants {
+				haveSelf = haveSelf || party.ID() == self
+				havePeer = havePeer || party.ID() == peer.ID()
+			}
+			if !haveSelf || !havePeer || nex.Hash(bundle.Spec) != in.ProtocolID {
+				return nil, nil, errors.New("agreement does not match call participants")
+			}
+			out["spec"], out["self_id"], out["peer_id"] = bundle.Spec, self, peer.ID()
+		}
+		return nil, out, nil
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "agreement_reconcile", Description: "Resend the original signed Nexum bytes after unknown, crash, or for a third-party witness joining an agreement. Does not call Prepare and does not replay say. Peer delivery requires an answered call. Omit request to reconcile both unresolved local items and un-converged remote peer envelopes."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
 		Call    string `json:"call,omitempty"`

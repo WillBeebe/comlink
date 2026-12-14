@@ -31,7 +31,7 @@ flowchart LR
 
 | Binary | Entrypoint | Purpose |
 | :--- | :--- | :--- |
-| `comlink` | [cmd/comlink](../cmd/comlink/main.go) | Endpoint-only client binary (`version`, `setup`, `doctor`, `mcp`, `policy`, `revoke`). Isolated from server/SQLite dependencies. |
+| `comlink` | [cmd/comlink](../cmd/comlink/main.go) | Endpoint-only client binary (`version`, `setup`, `doctor`, `mcp`, `policy-show`, `policy`, `revoke`). Isolated from server/SQLite dependencies. |
 | `comlink-exchange` | [cmd/comlink-exchange](../cmd/comlink-exchange/main.go) | Standalone exchange, authority, codec, and operator CLI: `public-init`, `serve-public`, `reserve-number`, `policy`, `revoke`, `suspend`, `backup`, `backup-verify`, `tls-publish`, `smoke`, `codec`, plus `mother`/`keygen`/`mint`/`bind`/`init`/`serve`/`mcp` and optional `mother-*` responders. |
 | `comlink-cluster` | [cmd/comlink-cluster](../cmd/comlink-cluster/main.go) | Multi-role sharded node daemon (`home`, `worker`, `coordinator`) and lifecycle CLI (`--operation serve\|join\|drain\|recover\|rebalance`). |
 | `comlink-bank` | [cmd/comlink-bank](../cmd/comlink-bank/main.go) | Inference-free multi-endpoint benchmark harness hosting 25–1,000+ isolated handsets and agreement stores against a real gateway + `comlink_switch`. |

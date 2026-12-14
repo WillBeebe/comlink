@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/WillBeebe/comlink/internal/admission"
 	"github.com/WillBeebe/comlink/internal/handset"
@@ -43,13 +44,13 @@ func privateDir(dir string) error {
 }
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: comlink <version|setup|doctor|mcp|policy|revoke>")
+		return errors.New("usage: comlink <version|setup|doctor|mcp|policy-show|policy|revoke>")
 	}
 	if args[0] == "version" {
 		return emit(map[string]any{"version": version, "events": 1, "client_only": true})
 	}
 	switch args[0] {
-	case "setup", "doctor", "mcp", "policy", "revoke":
+	case "setup", "doctor", "mcp", "policy-show", "policy", "revoke":
 	default:
 		return errors.New("unknown client command")
 	}
@@ -70,6 +71,7 @@ func run(args []string) error {
 		localDefault = os.Getenv("NECTERE_COMLINK_LOCAL_CONFIG")
 	}
 	localConfig := fs.String("local-config", localDefault, "private JSON file for paired local MCP calls")
+	unixHeight := fs.Bool("agreement-unix-height", false, "use host Unix seconds as v2 agreement heights (both peers must opt in)")
 	maxCalls := fs.Int("max-calls", 1, "concurrent call capacity for mcp mode (1..128, default 1)")
 	fs.Bool("enroll", true, "enroll automatically when register is called")
 	if err = fs.Parse(args[1:]); err != nil {
@@ -154,7 +156,11 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		return handset.ServePaired(ctx, *file, *roots, *endpoint, *ca, *maxCalls, local)
+		var height func() uint64
+		if *unixHeight {
+			height = func() uint64 { return uint64(time.Now().Unix()) }
+		}
+		return handset.ServePairedWithHeight(ctx, *file, *roots, *endpoint, *ca, *maxCalls, local, height)
 	}
 	if _, err = os.Stat(*file); err != nil {
 		return errors.New("enroll this endpoint first")
@@ -165,6 +171,15 @@ func run(args []string) error {
 	}
 	if cfg.SubscriberID == "" {
 		return errors.New("enroll this endpoint first")
+	}
+	// Obtain the authoritative policy before pairing. Refresh does not
+	// disconnect existing circuits. Never print the accompanying access token.
+	if args[0] == "policy-show" {
+		out, err := handset.EnrollmentOperation(ctx, cfg, *endpoint, *ca, "refresh", cfg.SubscriberID, nil)
+		if err != nil {
+			return err
+		}
+		return emit(out.Policy)
 	}
 	var policy *admission.CallPolicy
 	if args[0] == "policy" {

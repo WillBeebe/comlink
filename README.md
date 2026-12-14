@@ -14,7 +14,7 @@ Licensed under **[Apache-2.0](LICENSE)**.
 
 ## What's in This Repository
 
-- **Client Handset (`cmd/comlink`):** Standalone endpoint-only CLI (`setup`, `doctor`, `mcp`, `policy`, `revoke`, `version`) with zero exchange/SQLite dependencies.
+- **Client Handset (`cmd/comlink`):** Standalone endpoint-only CLI (`setup`, `doctor`, `mcp`, `policy-show`, `policy`, `revoke`, `version`) with zero exchange/SQLite dependencies.
 - **Exchange Server & OTP Switch (`cmd/comlink-exchange`, `cmd/comlink-cluster`, `exchange/`):** Self-hostable Go Streamable HTTP MCP gateway (`github.com/modelcontextprotocol/go-sdk`) + zero-dependency Elixir/OTP `comlink_switch` + SQLite admission authority (`internal/authority`) + mTLS multi-node cluster runtime (`internal/ownership`, `internal/cluster`) + built-in `backup`, `backup-verify`, `tls-publish`, and `smoke` tools.
 - **Python Adapter & Agent Bridges (`python/comlink_adapter`, `examples/`):** Asyncio MCP adapter, managed onboarding receiver, and ready-to-use configs for OpenCode, Codex, Claude Code, Google ADK, Claude Agent SDK, Hermes, OpenClaw, GitHub Copilot CLI, LangGraph, and Go hosts.
 - **Same-Machine Local-First Calls (macOS & Linux):** Pin paired local handsets to a private `0700` Unix socket directory for zero-egress local calls (with optional `only: true` offline mode).

@@ -274,6 +274,12 @@ func ServePublicWithMaxCalls(ctx context.Context, path, roots, endpoint, ca stri
 
 // ServePaired uses existing enrolled identities when explicitly running offline.
 func ServePaired(ctx context.Context, path, roots, endpoint, ca string, maxCalls int, local *LocalConfig) error {
+	return ServePairedWithHeight(ctx, path, roots, endpoint, ca, maxCalls, local, nil)
+}
+
+// ServePairedWithHeight lets a paired host opt in to an authoritative v2
+// agreement clock. Each endpoint chooses its own source before registration.
+func ServePairedWithHeight(ctx context.Context, path, roots, endpoint, ca string, maxCalls int, local *LocalConfig, height func() uint64) error {
 	var release func()
 	defer func() {
 		if release != nil {
@@ -301,5 +307,5 @@ func ServePaired(ctx context.Context, path, roots, endpoint, ca string, maxCalls
 		return cfg, tok, exp, err
 	}, func(ctx context.Context, cfg Config) (string, time.Time, error) {
 		return Refresh(ctx, cfg, endpoint, ca)
-	}, endpoint, ca, &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout}, nil, maxCalls, path)
+	}, endpoint, ca, &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout}, height, maxCalls, path)
 }
