@@ -43,6 +43,48 @@ transition or undecodable batch leaves state unchanged. Abort a broken
 circuit when ordered delivery cannot be restored. There is no automatic
 text handset negotiation, admission service, or network listener here.
 
+## Lossless packed audio
+
+When both peers opt in, use `SealPackedFrames` and `OpenPackedFrames` in
+place of the JSON functions. Each encrypted `say` carries 1–16 signed frames
+from one stream. Send one frame for low latency. Waiting for a full batch
+adds up to 300 ms to the first frame. Each frame starts with fresh predictor
+state, so dropping earlier audio never prevents decoding a later frame.
+Apply the same `Publish` checks after opening. The two wire formats use
+distinct prefixes and require explicit selection at both endpoints.
+
+The packed plaintext begins with `comlink-pcm-v1`, LF, a one-byte count and
+the 32-byte stream ID. Each frame has the following fields in order. All
+integers in the header are big-endian.
+
+| Field | Bytes | Encoding |
+| --- | ---: | --- |
+| Sequence | 4 | Unsigned Nexum packet index |
+| UTC timestamp | 8 + 4 | Signed Unix seconds and unsigned nanoseconds within the second |
+| Original and stored lengths | 2 + 2 | Unsigned byte counts |
+| Signature | 64 | Original Ed25519 packet signature |
+| Samples | Stored length | Raw PCM16LE when the lengths match, otherwise Rice blocks |
+
+The receiver derives the author from the verified circuit sender, restores
+the live audio packet fields and genesis hash, hashes the decoded PCM, then
+verifies every original signature before returning any frames. Raw fallback
+caps the encrypted body at 32,140 bytes for 16 full 48 kHz frames. Packet
+length remains visible to the exchange and varies with the audio.
+
+Rice blocks hold 32 samples each, with a possibly shorter final block.
+The high nibble of each block header selects a fixed predictor of order
+0–3. For the last three samples `a, b, c` (newest first, initially zero),
+the predictions are `0`, `a`, `2a-b` and `3(a-b)+c`. Subtract modulo 2¹⁶
+and zigzag the signed residual so `0, -1, 1, -2` map to `0, 1, 2, 3`.
+The low nibble gives the Rice parameter `k`. For each unsigned code `u`,
+write `u >> k` zero bits, one bit, then the low `k` bits of `u`. Pack
+least-significant bit first and pad each block with zero bits to the next
+byte boundary. Predictor history continues across blocks within a frame.
+
+Use `go test -v -run TestPackedRoundTrip ./media` to measure encrypted body
+sizes for silence, synthetic voiced tones and broadband noise. Run
+`go test -run '^$' -bench=PackedPCM -benchmem ./media` to time the codec.
+
 Run `go test -race ./media` for full-duplex keys, source binding, replay,
 queue isolation and concurrent delivery tests. Run
 `go test -run '^$' -bench=Mux -benchmem ./media` for four senders, four
