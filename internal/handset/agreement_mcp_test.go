@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -322,6 +323,36 @@ func TestV3MCPToolsOfflineAndEndToEndCircuit(t *testing.T) {
 	callTool(alice, "handoff_send", map[string]any{"call": callID, "handoff": bad, "expected_task_id": pin, "expected_result_hash": pin}, true)
 	for _, id := range []string{"invalid", pin} {
 		callTool(bob, "handoff_verify", map[string]any{"expected_task_id": id, "expected_result_hash": pin}, true)
+	}
+
+	// A signed synthetic build review from the Mothers exercise. Keep the
+	// witness's recorded pins separate from the proof supplied by the sender.
+	const task = "405e65cf50ac4fb53ff0e68b7bf98895c4c5f12a3bac7611e3f31ca6f06d26fa"
+	const result = "24cf9493d9e846ff88380c42d62f5b46934196b72dc98e3c3f1992e8913e9469"
+	proof, err := os.ReadFile("testdata/build-handoff.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := map[string]any{"expected_task_id": task, "expected_result_hash": result}
+	callTool(bob, "handoff_verify", expected, true)
+	callTool(alice, "handoff_send", map[string]any{
+		"call": callID, "handoff": json.RawMessage(proof),
+		"expected_task_id": task, "expected_result_hash": result,
+	}, false)
+	waitEvent(bob, "agreement")
+	callTool(bob, "handoff_verify", map[string]any{"expected_task_id": task, "expected_result_hash": pin}, true)
+	var verified struct {
+		Task    string `json:"task_id"`
+		Result  string `json:"result_hash"`
+		Outcome string `json:"outcome"`
+		Head    string `json:"head"`
+	}
+	if err := json.Unmarshal(callTool(bob, "handoff_verify", expected, false), &verified); err != nil {
+		t.Fatal(err)
+	}
+	if verified.Task != task || verified.Result != result || verified.Outcome != "accepted" ||
+		verified.Head != "45439a524bf80b644ace563b299a18ce5218a99b2017e8f4502c938fc0d38550" {
+		t.Fatalf("verified the wrong build handoff: %+v", verified)
 	}
 
 	// An answered call can authenticate a locally stored specification. A

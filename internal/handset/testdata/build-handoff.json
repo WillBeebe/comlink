@@ -1,0 +1,335 @@
+{
+  "Task": {
+    "GoalID": "6aa0df6041adee58e616851e09c47e72ac1a8a44c6048aa8c6680d75d7fb6c84",
+    "Nonce": "1ed922dc26622c1cbd1861577e0a39af103496d9998ddccc7544ab5e7196d6d7",
+    "Purpose": "Reproduce the Go build for SHA256 93d647cfc5d476b5e736add14434ff84ce0196c94f4d2880ac9e613faef2fab4",
+    "Scope": "mothers/review",
+    "SpecificationHash": "1ed922dc26622c1cbd1861577e0a39af103496d9998ddccc7544ab5e7196d6d7",
+    "AcceptanceHash": "6d395cdec913dabfd81aee2e11de0863ddc7e8d6b23f6dd0a92b0f39a6d9b3a8",
+    "FailurePolicyHash": "cbd13070c3ffc8a61862cab9ba213e50b7997874c0d92af5646253c7bb41ddbd",
+    "Authority": {
+      "signing_key": "hZi3t3eo0e8HIPkj4/KaRHK8RRgQCYEWq+yjMk+loWA=",
+      "encryption_key": "SDQqAXUutjRfX4S+w2/+EVc/BsdP893N6QwTSzeWXC0="
+    },
+    "Outputs": [
+      "result"
+    ],
+    "FailureOutputs": null,
+    "Dependencies": null
+  },
+  "Claim": {
+    "GoalID": "6aa0df6041adee58e616851e09c47e72ac1a8a44c6048aa8c6680d75d7fb6c84",
+    "TaskID": "405e65cf50ac4fb53ff0e68b7bf98895c4c5f12a3bac7611e3f31ca6f06d26fa",
+    "WorkerID": "427a0bd2b8dc6b75b69b6dd861352f3aa740929d126d9f69a29e782ba8c18df4",
+    "RequestID": "1ed922dc26622c1cbd1861577e0a39af103496d9998ddccc7544ab5e7196d6d7",
+    "ProtocolID": "d7f48a7df30dfc49bd9761a4567c368c2460a7c90ea90bb3e8ec2ac6c41043df",
+    "ExpectedGeneration": 0,
+    "LeaseUntilHeight": 14
+  },
+  "ClaimSignature": "+vbnkPUGOi3F8bePQtbSAaxawVRdHF+5UDO62l5hlRiRZ8JLyoQa+nHDauAjmc8VDdYgM79aCU37TEB7Ug5xAg==",
+  "Protocol": {
+    "Spec": {
+      "Version": 2,
+      "Nonce": "1ed922dc26622c1cbd1861577e0a39af103496d9998ddccc7544ab5e7196d6d7",
+      "Purpose": "Reproduce the Go build for SHA256 93d647cfc5d476b5e736add14434ff84ce0196c94f4d2880ac9e613faef2fab4",
+      "IntendedOutcome": "Reproduce the Go build for SHA256 93d647cfc5d476b5e736add14434ff84ce0196c94f4d2880ac9e613faef2fab4",
+      "Scope": "mothers/review",
+      "SpecificationHash": "1ed922dc26622c1cbd1861577e0a39af103496d9998ddccc7544ab5e7196d6d7",
+      "AcceptanceHash": "6d395cdec913dabfd81aee2e11de0863ddc7e8d6b23f6dd0a92b0f39a6d9b3a8",
+      "FailurePolicyHash": "cbd13070c3ffc8a61862cab9ba213e50b7997874c0d92af5646253c7bb41ddbd",
+      "Initiator": "83dd2e77cad2708b40c9d5f7246e5cad5b948c2f55cdf5a20fb963d6633259ea",
+      "Participants": [
+        {
+          "signing_key": "hZi3t3eo0e8HIPkj4/KaRHK8RRgQCYEWq+yjMk+loWA=",
+          "encryption_key": "SDQqAXUutjRfX4S+w2/+EVc/BsdP893N6QwTSzeWXC0="
+        },
+        {
+          "signing_key": "7r9hLQcrFBW08Vc7CsrOS3VYF/lUtHA2BamFUcsHR2E=",
+          "encryption_key": "kKR85gEyv6SBapXpgzQsZFQmsCRvdmqQnJcf+l4enhA="
+        },
+        {
+          "signing_key": "XKSO3J9ZYuqLVRkBkpzDQLVptTkB8bHk1ktQJ+G2ttY=",
+          "encryption_key": "yBXPv3gJuf3mQuMwKeHsGuQbbB509betMogJZT5SvzE="
+        }
+      ],
+      "Roles": [
+        {
+          "ID": "planner",
+          "Actor": "83dd2e77cad2708b40c9d5f7246e5cad5b948c2f55cdf5a20fb963d6633259ea",
+          "Label": "planner",
+          "Scope": "mothers/review",
+          "Permissions": [
+            "commit",
+            "decide"
+          ],
+          "ExpiresAtHeight": 12,
+          "LimitsHash": "1ed922dc26622c1cbd1861577e0a39af103496d9998ddccc7544ab5e7196d6d7",
+          "EvidenceObligation": "6d395cdec913dabfd81aee2e11de0863ddc7e8d6b23f6dd0a92b0f39a6d9b3a8"
+        },
+        {
+          "ID": "worker",
+          "Actor": "427a0bd2b8dc6b75b69b6dd861352f3aa740929d126d9f69a29e782ba8c18df4",
+          "Label": "worker",
+          "Scope": "mothers/review",
+          "Permissions": [
+            "work",
+            "return"
+          ],
+          "ExpiresAtHeight": 12,
+          "LimitsHash": "1ed922dc26622c1cbd1861577e0a39af103496d9998ddccc7544ab5e7196d6d7",
+          "EvidenceObligation": "6d395cdec913dabfd81aee2e11de0863ddc7e8d6b23f6dd0a92b0f39a6d9b3a8"
+        },
+        {
+          "ID": "witness",
+          "Actor": "0720511d47233d7ee476d715b4ba1692aefb4929a0fa23fb08cee2a2d066fa28",
+          "Label": "witness",
+          "Scope": "mothers/review",
+          "Permissions": [
+            "review"
+          ],
+          "ExpiresAtHeight": 12,
+          "LimitsHash": "1ed922dc26622c1cbd1861577e0a39af103496d9998ddccc7544ab5e7196d6d7",
+          "EvidenceObligation": "6d395cdec913dabfd81aee2e11de0863ddc7e8d6b23f6dd0a92b0f39a6d9b3a8"
+        }
+      ],
+      "Resources": null,
+      "WorkByHeight": 10,
+      "ReturnByHeight": 12,
+      "RequiredWitnesses": [
+        "0720511d47233d7ee476d715b4ba1692aefb4929a0fa23fb08cee2a2d066fa28"
+      ],
+      "DissentPolicy": "block",
+      "Return": {
+        "SuccessArtifacts": [
+          "result"
+        ],
+        "FailureArtifacts": null,
+        "AllowedDisposition": [
+          "continue",
+          "retry"
+        ],
+        "AllowSuccessors": false
+      },
+      "MaxEvents": 16,
+      "TaskID": "405e65cf50ac4fb53ff0e68b7bf98895c4c5f12a3bac7611e3f31ca6f06d26fa",
+      "Generation": 1
+    },
+    "Events": [
+      {
+        "Command": {
+          "RequestID": "step-0",
+          "ProtocolID": "d7f48a7df30dfc49bd9761a4567c368c2460a7c90ea90bb3e8ec2ac6c41043df",
+          "Head": "d7f48a7df30dfc49bd9761a4567c368c2460a7c90ea90bb3e8ec2ac6c41043df",
+          "Actor": "83dd2e77cad2708b40c9d5f7246e5cad5b948c2f55cdf5a20fb963d6633259ea",
+          "GrantID": "",
+          "Scope": "",
+          "Action": "admit",
+          "Height": 1,
+          "Report": null,
+          "Review": null,
+          "Resolution": null,
+          "Return": null
+        },
+        "Signature": "iGb6+IYi5dxkOgU/zaOCD5+sqmInCYgpJXiviPjAMEdmRTCzGxAY89kErnglje6rGmFezsk2E/qD92gOeCq1AA==",
+        "ReceiptHash": "4415bf949ea502c4a47e0c034e11e34ad7cab9df78eaf2f561d38fac2221e905"
+      },
+      {
+        "Command": {
+          "RequestID": "step-1",
+          "ProtocolID": "d7f48a7df30dfc49bd9761a4567c368c2460a7c90ea90bb3e8ec2ac6c41043df",
+          "Head": "4415bf949ea502c4a47e0c034e11e34ad7cab9df78eaf2f561d38fac2221e905",
+          "Actor": "427a0bd2b8dc6b75b69b6dd861352f3aa740929d126d9f69a29e782ba8c18df4",
+          "GrantID": "",
+          "Scope": "",
+          "Action": "admit",
+          "Height": 2,
+          "Report": null,
+          "Review": null,
+          "Resolution": null,
+          "Return": null
+        },
+        "Signature": "2vIVJYzOJb+dchjwvz3fYTl+/gZdZOqafnJRNgcNUSlt+EiImBFTs0eUlHrssy8yNjqOIGAWa51cr5E1VynwBQ==",
+        "ReceiptHash": "61f1d92c74df22ae77b5759cb6f3c461e9ebcfd58f06ec7f8628900fa0fb90c4"
+      },
+      {
+        "Command": {
+          "RequestID": "step-2",
+          "ProtocolID": "d7f48a7df30dfc49bd9761a4567c368c2460a7c90ea90bb3e8ec2ac6c41043df",
+          "Head": "61f1d92c74df22ae77b5759cb6f3c461e9ebcfd58f06ec7f8628900fa0fb90c4",
+          "Actor": "0720511d47233d7ee476d715b4ba1692aefb4929a0fa23fb08cee2a2d066fa28",
+          "GrantID": "",
+          "Scope": "",
+          "Action": "admit",
+          "Height": 3,
+          "Report": null,
+          "Review": null,
+          "Resolution": null,
+          "Return": null
+        },
+        "Signature": "ScVvEkhVr+AdM8g3Kxqq9ySy7T8RH73xygSyYsitMyio25T7eHuklvEaP+INubokr5jNn/1BQc20wcLMf+9wAQ==",
+        "ReceiptHash": "0ce092ba0e6f339a1188eae678f5b24c572147bcbe9eb3581dbde987f4b645da"
+      },
+      {
+        "Command": {
+          "RequestID": "step-3",
+          "ProtocolID": "d7f48a7df30dfc49bd9761a4567c368c2460a7c90ea90bb3e8ec2ac6c41043df",
+          "Head": "0ce092ba0e6f339a1188eae678f5b24c572147bcbe9eb3581dbde987f4b645da",
+          "Actor": "83dd2e77cad2708b40c9d5f7246e5cad5b948c2f55cdf5a20fb963d6633259ea",
+          "GrantID": "planner",
+          "Scope": "mothers/review",
+          "Action": "commit",
+          "Height": 4,
+          "Report": null,
+          "Review": null,
+          "Resolution": null,
+          "Return": null
+        },
+        "Signature": "mfBYX2f8PgzAGH0Fv3WYsRjzxPmzF4xQv8nWxdlFgT0SJgMzsXe3LZQUTQFFjpWHOYyheqRM6gTtZKcefiJCBQ==",
+        "ReceiptHash": "a19bfd3948a3c5c16d8395f6d084fd7883ed5d1c2663eeeaf8753db2cb07723e"
+      },
+      {
+        "Command": {
+          "RequestID": "step-4",
+          "ProtocolID": "d7f48a7df30dfc49bd9761a4567c368c2460a7c90ea90bb3e8ec2ac6c41043df",
+          "Head": "a19bfd3948a3c5c16d8395f6d084fd7883ed5d1c2663eeeaf8753db2cb07723e",
+          "Actor": "427a0bd2b8dc6b75b69b6dd861352f3aa740929d126d9f69a29e782ba8c18df4",
+          "GrantID": "worker",
+          "Scope": "mothers/review",
+          "Action": "report",
+          "Height": 5,
+          "Report": {
+            "Outcome": "completed",
+            "Stage": "result",
+            "ReasonHash": "b583c4d714ce61d460c07f37226e02f1274fc587471fc291035937ca43607971",
+            "Evidence": [
+              "14cc6a831ce79c558141e98eb99e96ae1652fb65b6f88476ba2d7bf859eec57d"
+            ],
+            "Resources": null,
+            "BreachClaims": null,
+            "Manifest": {
+              "Inputs": null,
+              "Outputs": [
+                {
+                  "Name": "result",
+                  "Ref": {
+                    "Digest": "14cc6a831ce79c558141e98eb99e96ae1652fb65b6f88476ba2d7bf859eec57d",
+                    "Size": 635,
+                    "MediaType": "application/octet-stream"
+                  }
+                }
+              ],
+              "MethodHash": "37ed469121076d67538764cc84ab5434153541647d6de3eb74fdc1e9adc56a23",
+              "Claims": null
+            }
+          },
+          "Review": null,
+          "Resolution": null,
+          "Return": null
+        },
+        "Signature": "BepuYEk4FBBEhsoOmKuY4XOnQs2vdcMqonMX834py30pQL/CtNbDdP5uUOrhzIkQm7lYyTxnPAXsEVhDmu+EDw==",
+        "ReceiptHash": "e35ab1b2b6ad35ee875a53a7f6e6a1cf35a43da189f25c4c2bca9b67d42577a2"
+      },
+      {
+        "Command": {
+          "RequestID": "step-5",
+          "ProtocolID": "d7f48a7df30dfc49bd9761a4567c368c2460a7c90ea90bb3e8ec2ac6c41043df",
+          "Head": "e35ab1b2b6ad35ee875a53a7f6e6a1cf35a43da189f25c4c2bca9b67d42577a2",
+          "Actor": "0720511d47233d7ee476d715b4ba1692aefb4929a0fa23fb08cee2a2d066fa28",
+          "GrantID": "witness",
+          "Scope": "mothers/review",
+          "Action": "review",
+          "Height": 6,
+          "Report": null,
+          "Review": {
+            "ReportHash": "222e90b802131ab43a231f6a4145542cfd87a2afe11e761be92a65d163c85a5d",
+            "AssessmentHash": "24c08a2ae40a2f104fea486200682853686e5971b05f8f65f8f2dabc5a9bae59",
+            "Dissent": false
+          },
+          "Resolution": null,
+          "Return": null
+        },
+        "Signature": "xn1ZsyB/d/2t4gmWHlD6iP7lPFyjIeOdMFnCdcq1F2ZbOIZ2XFhfDlxpq02+nAyUA3+SzZbT295qXr8KvImBAA==",
+        "ReceiptHash": "98164d7ed220123f311d8981cc9681ba41ed663acf9f5350910e7795466b764a"
+      },
+      {
+        "Command": {
+          "RequestID": "step-6",
+          "ProtocolID": "d7f48a7df30dfc49bd9761a4567c368c2460a7c90ea90bb3e8ec2ac6c41043df",
+          "Head": "98164d7ed220123f311d8981cc9681ba41ed663acf9f5350910e7795466b764a",
+          "Actor": "83dd2e77cad2708b40c9d5f7246e5cad5b948c2f55cdf5a20fb963d6633259ea",
+          "GrantID": "planner",
+          "Scope": "mothers/review",
+          "Action": "resolve",
+          "Height": 7,
+          "Report": null,
+          "Review": null,
+          "Resolution": {
+            "ReportHash": "222e90b802131ab43a231f6a4145542cfd87a2afe11e761be92a65d163c85a5d",
+            "Outcome": "accept",
+            "ReasonHash": "f71fbf60e7c1964208ba386d61b2ecaaa41e3661129f6f90835faa5a5e832ae4"
+          },
+          "Return": null
+        },
+        "Signature": "Kl3sFQkNHdx6Nofh7ovvwAOiBbfldizAqetwb/DU3i6GwzUZTtLaJAcQPY6XuCsYQY4SAwAI7Lf5Bvc7WrvnAg==",
+        "ReceiptHash": "bb64f5acd78d932022dbf9319a46c11227208f4c7f8a84e2a9e53103b5d12f6b"
+      },
+      {
+        "Command": {
+          "RequestID": "step-7",
+          "ProtocolID": "d7f48a7df30dfc49bd9761a4567c368c2460a7c90ea90bb3e8ec2ac6c41043df",
+          "Head": "bb64f5acd78d932022dbf9319a46c11227208f4c7f8a84e2a9e53103b5d12f6b",
+          "Actor": "427a0bd2b8dc6b75b69b6dd861352f3aa740929d126d9f69a29e782ba8c18df4",
+          "GrantID": "worker",
+          "Scope": "mothers/review",
+          "Action": "return",
+          "Height": 8,
+          "Report": null,
+          "Review": null,
+          "Resolution": null,
+          "Return": {
+            "ResolutionHash": "51ee79d6ae20836ebec55ada18456e831a6f805df7875fffe7ea433b89a391c8",
+            "ReviewsHash": "d6715b07659a7c0d936cfe9d0a1dea6cb55347e10e5375c8ba77738248a9701f",
+            "Evidence": [
+              "14cc6a831ce79c558141e98eb99e96ae1652fb65b6f88476ba2d7bf859eec57d"
+            ],
+            "Resources": null,
+            "Uncertainty": "No publication attempted",
+            "SafeAssumptions": [
+              "No external action authorized"
+            ],
+            "Artifacts": [
+              {
+                "ID": "result",
+                "Commitment": "14cc6a831ce79c558141e98eb99e96ae1652fb65b6f88476ba2d7bf859eec57d",
+                "ReuseRestrictions": "Check the exact bytes against the handoff"
+              }
+            ],
+            "Disposition": "continue",
+            "SuccessorSpecs": null
+          }
+        },
+        "Signature": "hJPI1uqZX06nCWANQbtPo9sAj841IKmpT6gaaQHfGcixd6II2wBLoITgXutdA/B0ckSA5aRWUB2aumxpNvHGBw==",
+        "ReceiptHash": "45439a524bf80b644ace563b299a18ce5218a99b2017e8f4502c938fc0d38550"
+      }
+    ]
+  },
+  "Result": {
+    "Lease": {
+      "GoalID": "6aa0df6041adee58e616851e09c47e72ac1a8a44c6048aa8c6680d75d7fb6c84",
+      "TaskID": "405e65cf50ac4fb53ff0e68b7bf98895c4c5f12a3bac7611e3f31ca6f06d26fa",
+      "ProtocolID": "d7f48a7df30dfc49bd9761a4567c368c2460a7c90ea90bb3e8ec2ac6c41043df",
+      "WorkerID": "427a0bd2b8dc6b75b69b6dd861352f3aa740929d126d9f69a29e782ba8c18df4",
+      "RequestID": "1ed922dc26622c1cbd1861577e0a39af103496d9998ddccc7544ab5e7196d6d7",
+      "Generation": 1,
+      "LeaseUntilHeight": 14
+    },
+    "Head": "45439a524bf80b644ace563b299a18ce5218a99b2017e8f4502c938fc0d38550",
+    "Outcome": "accepted",
+    "Artifacts": [
+      {
+        "Slot": "result",
+        "Digest": "14cc6a831ce79c558141e98eb99e96ae1652fb65b6f88476ba2d7bf859eec57d"
+      }
+    ]
+  }
+}
