@@ -1,7 +1,7 @@
 # Release readiness
 
 - Licensed under [Apache-2.0](../LICENSE); see [NOTICE](../NOTICE) and [THIRD_PARTY.md](../THIRD_PARTY.md).
-- Root `go.mod` resolves public `github.com/WillBeebe/nexum/v3@v3.4.0` with no local
+- Root `go.mod` resolves public `github.com/WillBeebe/nexum/v3@v3.4.1-0.20261215044037-26c1217aab15` with no local
   `replace` directive (enforced by `scripts/build.py`).
 - Client isolation: `./cmd/comlink` builds strictly from endpoint packages with no
   SQLite, exchange, ownership, or cluster dependencies (enforced by CI).
@@ -21,7 +21,7 @@
 
 ## Reproduce a standalone build
 
-With Go 1.26+, Elixir 1.18+ (OTP 27), and Python 3.11+ (using public `github.com/WillBeebe/nexum/v3@v3.4.0`):
+With Go 1.26+, Elixir 1.18+ (OTP 27), and Python 3.11+ (using public `github.com/WillBeebe/nexum/v3@v3.4.1-0.20261215044037-26c1217aab15`):
 
 ```sh
 ./scripts/verify.sh
