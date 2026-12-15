@@ -124,6 +124,15 @@ func canonicalPolicy(p admission.CallPolicy) admission.CallPolicy {
 // EnrollmentOperation returns a short-lived token only to the calling endpoint
 // process. It does not write tokens or issuer keys to the profile or stdout.
 func EnrollmentOperation(ctx context.Context, cfg Config, endpoint, ca, purpose, subscriber string, policy *admission.CallPolicy, expectedNumber ...string) (admission.Enrollment, error) {
+	return EnrollmentOperationWithAuth(ctx, cfg, endpoint, ca, purpose, subscriber, policy, TransportAuth{}, expectedNumber...)
+}
+
+// EnrollmentOperationWithAuth returns a short-lived token only to the calling
+// endpoint process using optional reverse-proxy transport authentication.
+func EnrollmentOperationWithAuth(ctx context.Context, cfg Config, endpoint, ca, purpose, subscriber string, policy *admission.CallPolicy, auth TransportAuth, expectedNumber ...string) (admission.Enrollment, error) {
+	if err := auth.Validate(); err != nil {
+		return admission.Enrollment{}, err
+	}
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "/mcp" || (u.Scheme != "https" && (u.Scheme != "http" || !net.ParseIP(u.Hostname()).IsLoopback())) {
 		return admission.Enrollment{}, newHandsetError(CodeInvalidConfig, false, 0, "config", "HTTPS /mcp resource required", err)
@@ -146,11 +155,18 @@ func EnrollmentOperation(ctx context.Context, cfg Config, endpoint, ca, purpose,
 		}
 		transport.TLSClientConfig.RootCAs = roots
 	}
+	if err := auth.applyTLS(transport.TLSClientConfig); err != nil {
+		return admission.Enrollment{}, err
+	}
+	rt, err := auth.wrapRoundTripper(transport)
+	if err != nil {
+		return admission.Enrollment{}, err
+	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "comlink-enrollment-client", Version: "1.0.0"}, &mcp.ClientOptions{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	var lastStatus atomic.Int32
-	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: u.String(), HTTPClient: &http.Client{Transport: statusTransport{base: transport, status: &lastStatus}, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}}, nil)
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: u.String(), HTTPClient: &http.Client{Transport: statusTransport{base: rt, status: &lastStatus}, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}}, nil)
 	if err != nil {
 		return admission.Enrollment{}, classifyHTTPOrNet(int(lastStatus.Load()), err, "enroll", "enrollment connection failed")
 	}
@@ -243,10 +259,16 @@ func EnrollmentOperation(ctx context.Context, cfg Config, endpoint, ca, purpose,
 // Refresh rotates the bearer access token for an active same-generation public
 // session without disconnecting the handset or resetting live circuits.
 func Refresh(ctx context.Context, cfg Config, endpoint, ca string) (string, time.Time, error) {
+	return RefreshWithAuth(ctx, cfg, endpoint, ca, TransportAuth{})
+}
+
+// RefreshWithAuth rotates the bearer access token using optional reverse-proxy
+// transport authentication.
+func RefreshWithAuth(ctx context.Context, cfg Config, endpoint, ca string, auth TransportAuth) (string, time.Time, error) {
 	if cfg.SubscriberID == "" {
 		return "", time.Time{}, admission.ErrDenied
 	}
-	out, err := EnrollmentOperation(ctx, cfg, endpoint, ca, "refresh", cfg.SubscriberID, nil)
+	out, err := EnrollmentOperationWithAuth(ctx, cfg, endpoint, ca, "refresh", cfg.SubscriberID, nil, auth)
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -254,17 +276,27 @@ func Refresh(ctx context.Context, cfg Config, endpoint, ca string) (string, time
 }
 
 func Enroll(ctx context.Context, path, roots, endpoint, ca string) (Config, string, error) {
-	cfg, tok, _, err := enrollWithExpiry(ctx, path, roots, endpoint, ca, nil)
+	return EnrollWithAuth(ctx, path, roots, endpoint, ca, TransportAuth{})
+}
+
+func EnrollWithAuth(ctx context.Context, path, roots, endpoint, ca string, auth TransportAuth) (Config, string, error) {
+	cfg, tok, _, err := enrollWithExpiry(ctx, path, roots, endpoint, ca, auth, nil)
 	return cfg, tok, err
 }
+
 func EnrollExpected(ctx context.Context, path, roots, endpoint, ca, number string) (Config, string, error) {
+	return EnrollExpectedWithAuth(ctx, path, roots, endpoint, ca, number, TransportAuth{})
+}
+
+func EnrollExpectedWithAuth(ctx context.Context, path, roots, endpoint, ca, number string, auth TransportAuth) (Config, string, error) {
 	if !admission.IsReserved(number) {
 		return Config{}, "", errors.New("protected number required")
 	}
-	cfg, tok, _, err := enrollWithExpiry(ctx, path, roots, endpoint, ca, []string{number})
+	cfg, tok, _, err := enrollWithExpiry(ctx, path, roots, endpoint, ca, auth, []string{number})
 	return cfg, tok, err
 }
-func enrollWithExpiry(ctx context.Context, path, roots, endpoint, ca string, expected []string) (Config, string, time.Time, error) {
+
+func enrollWithExpiry(ctx context.Context, path, roots, endpoint, ca string, auth TransportAuth, expected []string) (Config, string, time.Time, error) {
 	cfg, err := PublicProfile(path, roots, endpoint)
 	if err != nil {
 		return cfg, "", time.Time{}, err
@@ -273,7 +305,7 @@ func enrollWithExpiry(ctx context.Context, path, roots, endpoint, ca string, exp
 	if cfg.SubscriberID == "" {
 		purpose = "enroll"
 	}
-	out, err := EnrollmentOperation(ctx, cfg, endpoint, ca, purpose, cfg.SubscriberID, nil, expected...)
+	out, err := EnrollmentOperationWithAuth(ctx, cfg, endpoint, ca, purpose, cfg.SubscriberID, nil, auth, expected...)
 	if err != nil {
 		return cfg, "", time.Time{}, err
 	}
@@ -293,19 +325,35 @@ func ServePublicWithMaxCalls(ctx context.Context, path, roots, endpoint, ca stri
 
 // ServePaired uses existing enrolled identities when explicitly running offline.
 func ServePaired(ctx context.Context, path, roots, endpoint, ca string, maxCalls int, local *LocalConfig) error {
-	return ServePairedWithHeight(ctx, path, roots, endpoint, ca, maxCalls, local, nil)
+	return ServePairedWithHeightAndAuth(ctx, path, roots, endpoint, ca, maxCalls, local, nil, TransportAuth{})
 }
 
 // ServePairedWithHeight lets a paired host opt in to an authoritative v2
 // agreement clock. Each endpoint chooses its own source before registration.
 func ServePairedWithHeight(ctx context.Context, path, roots, endpoint, ca string, maxCalls int, local *LocalConfig, height func() uint64) error {
+	return ServePairedWithHeightAndAuth(ctx, path, roots, endpoint, ca, maxCalls, local, height, TransportAuth{})
+}
+
+// ServePairedWithAuth serves the local handset MCP session with optional
+// reverse-proxy transport authentication.
+func ServePairedWithAuth(ctx context.Context, path, roots, endpoint, ca string, maxCalls int, local *LocalConfig, auth TransportAuth) error {
+	return ServePairedWithHeightAndAuth(ctx, path, roots, endpoint, ca, maxCalls, local, nil, auth)
+}
+
+// ServePairedWithHeightAndAuth serves the local handset MCP session with an
+// optional authoritative v2 agreement clock and reverse-proxy transport
+// authentication.
+func ServePairedWithHeightAndAuth(ctx context.Context, path, roots, endpoint, ca string, maxCalls int, local *LocalConfig, height func() uint64, auth TransportAuth) error {
+	if err := auth.Validate(); err != nil {
+		return err
+	}
 	var release func()
 	defer func() {
 		if release != nil {
 			release()
 		}
 	}()
-	return serveProviderWithRefresh(ctx, func(ctx context.Context) (Config, string, time.Time, error) {
+	return serveProviderWithRefreshAndAuth(ctx, func(ctx context.Context) (Config, string, time.Time, error) {
 		if release == nil {
 			var err error
 			release, err = leaseProfile(path)
@@ -321,10 +369,10 @@ func ServePairedWithHeight(ctx context.Context, path, roots, endpoint, ca string
 			cfg.Local = local
 			return cfg, "", time.Time{}, err
 		}
-		cfg, tok, exp, err := enrollWithExpiry(ctx, path, roots, endpoint, ca, nil)
+		cfg, tok, exp, err := enrollWithExpiry(ctx, path, roots, endpoint, ca, auth, nil)
 		cfg.Local = local
 		return cfg, tok, exp, err
 	}, func(ctx context.Context, cfg Config) (string, time.Time, error) {
-		return Refresh(ctx, cfg, endpoint, ca)
-	}, endpoint, ca, &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout}, height, maxCalls, path)
+		return RefreshWithAuth(ctx, cfg, endpoint, ca, auth)
+	}, endpoint, ca, &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout}, height, maxCalls, auth, path)
 }

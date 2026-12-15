@@ -53,6 +53,10 @@ func serveProviderWithOptions(ctx context.Context, provider func(context.Context
 	}, nil, endpoint, ca, base, heightFn, defaultMaxCalls, profile...)
 }
 func serveProviderWithRefresh(ctx context.Context, provider func(context.Context) (Config, string, time.Time, error), refresher func(context.Context, Config) (string, time.Time, error), endpoint, ca string, base mcp.Transport, heightFn func() uint64, defaultMaxCalls int, profile ...string) error {
+	return serveProviderWithRefreshAndAuth(ctx, provider, refresher, endpoint, ca, base, heightFn, defaultMaxCalls, TransportAuth{}, profile...)
+}
+
+func serveProviderWithRefreshAndAuth(ctx context.Context, provider func(context.Context) (Config, string, time.Time, error), refresher func(context.Context, Config) (string, time.Time, error), endpoint, ca string, base mcp.Transport, heightFn func() uint64, defaultMaxCalls int, auth TransportAuth, profile ...string) error {
 	if defaultMaxCalls <= 0 {
 		defaultMaxCalls = DefaultMaxCalls
 	}
@@ -160,7 +164,7 @@ func serveProviderWithRefresh(ctx context.Context, provider func(context.Context
 				nextCfg.Introduction = nextIntro
 			}
 			remoteEnded := false
-			connectOpts := ConnectOptions{MaxCalls: reqMaxCalls, TokenExpiresAt: expiresAt}
+			connectOpts := ConnectOptions{MaxCalls: reqMaxCalls, TokenExpiresAt: expiresAt, TransportAuth: auth}
 			if refresher != nil {
 				snapCfg := nextCfg
 				connectOpts.TokenRefresh = func(rctx context.Context) (string, time.Time, error) {

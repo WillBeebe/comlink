@@ -53,13 +53,15 @@ type liveCall struct {
 
 // ConnectOptions configures optional handset behavior such as HTTP status
 // observation, opt-in multi-call concurrency (MaxCalls in 1..128, default 1),
-// and proactive bearer token rotation before AccessTTL expires.
+// proactive bearer token rotation before AccessTTL expires, and reverse-proxy
+// transport authentication.
 type ConnectOptions struct {
 	Observe          func(int)
 	MaxCalls         int
 	MaxStreamRetries int
 	TokenExpiresAt   time.Time
 	TokenRefresh     func(context.Context) (token string, expiresAt time.Time, err error)
+	TransportAuth    TransportAuth
 }
 
 // BroadcastResult captures the outcome of sending agreement envelopes on one
@@ -187,6 +189,9 @@ func ConnectWithOptions(ctx context.Context, cfg Config, endpoint, token, ca str
 	if maxCalls > MaxCallsLimit {
 		return nil, newHandsetError(CodeInvalidRequest, false, 0, "config", "max_calls must be between 1 and 128", nil)
 	}
+	if e := opts.TransportAuth.Validate(); e != nil {
+		return nil, e
+	}
 	public, e := cfg.Identity.Public()
 	if e != nil || public.ID() != cfg.Credential.Owner.ID() || cfg.Credential.Admitted(cfg.Roots) != nil {
 		return nil, newHandsetError(CodeInvalidConfig, false, 0, "config", "invalid endpoint identity or credential", e)
@@ -236,6 +241,13 @@ func ConnectWithOptions(ctx context.Context, cfg Config, endpoint, token, ca str
 		}
 		transport.TLSClientConfig.RootCAs = roots
 	}
+	if e := opts.TransportAuth.applyTLS(transport.TLSClientConfig); e != nil {
+		return nil, e
+	}
+	baseRT, e := opts.TransportAuth.wrapRoundTripper(transport)
+	if e != nil {
+		return nil, e
+	}
 	p.transport = transport
 	tokenStore := newTokenStore(token)
 	var lastStatus atomic.Int32
@@ -245,7 +257,7 @@ func ConnectWithOptions(ctx context.Context, cfg Config, endpoint, token, ca str
 			opts.Observe(st)
 		}
 	}
-	httpClient := &http.Client{Transport: authTransport{base: transport, token: tokenStore, observe: observe}, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}
+	httpClient := &http.Client{Transport: authTransport{base: baseRT, token: tokenStore, observe: observe}, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}
 	client := mcp.NewClient(&mcp.Implementation{Name: "comlink-handset", Version: "0.1.0"}, &mcp.ClientOptions{
 		KeepAlive: 10 * time.Second,
 		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),

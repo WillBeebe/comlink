@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -65,6 +66,10 @@ func run(args []string) error {
 	roots := fs.String("roots", "", "pinned public issuer roots path")
 	endpoint := fs.String("endpoint", endpointDefault, "HTTPS MCP resource")
 	ca := fs.String("ca", "", "optional trusted CA file")
+	clientCert := fs.String("client-cert", strings.TrimSpace(os.Getenv("COMLINK_CLIENT_CERT")), "optional mTLS client certificate PEM file")
+	clientKey := fs.String("client-key", strings.TrimSpace(os.Getenv("COMLINK_CLIENT_KEY")), "optional mTLS client private key PEM file")
+	authHeaderCmd := fs.String("auth-header-cmd", strings.TrimSpace(os.Getenv("COMLINK_AUTH_HEADER_CMD")), "optional absolute executable returning JSON auth headers")
+	authHeaderFile := fs.String("auth-header-file", strings.TrimSpace(os.Getenv("COMLINK_AUTH_HEADER_FILE")), "optional private JSON file containing auth headers")
 	policyFile := fs.String("policy", "", "owner-approved caller policy JSON")
 	localDefault := os.Getenv("COMLINK_LOCAL_CONFIG")
 	if localDefault == "" {
@@ -146,11 +151,20 @@ func run(args []string) error {
 		}
 		return emit(map[string]any{"version": version, "roots_present": true, "profile_present": exists, "live_event_host_required": true, "network_tested": false, "enrollment": "occurs on MCP register"})
 	}
+	auth := handset.TransportAuth{
+		ClientCert:     *clientCert,
+		ClientKey:      *clientKey,
+		AuthHeaderCmd:  *authHeaderCmd,
+		AuthHeaderFile: *authHeaderFile,
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if args[0] == "mcp" {
 		if *maxCalls < 1 || *maxCalls > handset.MaxCallsLimit {
 			return errors.New("max-calls must be between 1 and 128")
+		}
+		if err := auth.Validate(); err != nil {
+			return err
 		}
 		local, err := handset.LoadLocalConfig(*localConfig)
 		if err != nil {
@@ -160,7 +174,10 @@ func run(args []string) error {
 		if *unixHeight {
 			height = func() uint64 { return uint64(time.Now().Unix()) }
 		}
-		return handset.ServePairedWithHeight(ctx, *file, *roots, *endpoint, *ca, *maxCalls, local, height)
+		return handset.ServePairedWithHeightAndAuth(ctx, *file, *roots, *endpoint, *ca, *maxCalls, local, height, auth)
+	}
+	if err := auth.Validate(); err != nil {
+		return err
 	}
 	if _, err = os.Stat(*file); err != nil {
 		return errors.New("enroll this endpoint first")
@@ -175,7 +192,7 @@ func run(args []string) error {
 	// Obtain the authoritative policy before pairing. Refresh does not
 	// disconnect existing circuits. Never print the accompanying access token.
 	if args[0] == "policy-show" {
-		out, err := handset.EnrollmentOperation(ctx, cfg, *endpoint, *ca, "refresh", cfg.SubscriberID, nil)
+		out, err := handset.EnrollmentOperationWithAuth(ctx, cfg, *endpoint, *ca, "refresh", cfg.SubscriberID, nil, auth)
 		if err != nil {
 			return err
 		}
@@ -190,7 +207,7 @@ func run(args []string) error {
 		}
 		policy = &p
 	}
-	out, err := handset.EnrollmentOperation(ctx, cfg, *endpoint, *ca, args[0], cfg.SubscriberID, policy)
+	out, err := handset.EnrollmentOperationWithAuth(ctx, cfg, *endpoint, *ca, args[0], cfg.SubscriberID, policy, auth)
 	if err != nil {
 		return err
 	}
