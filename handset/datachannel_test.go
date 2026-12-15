@@ -78,6 +78,21 @@ func newDCLink(t *testing.T, opts DataChannelOptions) *dcLink {
 		l.calleeEvents = append(l.calleeEvents, ev)
 		l.evMu.Unlock()
 	}
+	recordC2S := func(raw []byte) {
+		l.wireMu.Lock()
+		l.c2sRaw = append(l.c2sRaw, bytes.Clone(raw))
+		l.c2sFrameCount++
+		l.wireMu.Unlock()
+		select {
+		case l.c2sSignal <- struct{}{}:
+		default:
+		}
+	}
+	recordS2C := func(raw []byte) {
+		l.wireMu.Lock()
+		l.s2cRaw = append(l.s2cRaw, bytes.Clone(raw))
+		l.wireMu.Unlock()
+	}
 	l.caller.SetPacketSubmitForTest(func(ctx context.Context, call, action, text string) (delivery.Envelope, error) {
 		if err := ctx.Err(); err != nil {
 			env := delivery.Local(delivery.NotSubmitted, call, 0, err)
@@ -85,17 +100,12 @@ func newDCLink(t *testing.T, opts DataChannelOptions) *dcLink {
 		}
 		raw := []byte(text)
 		l.wireMu.Lock()
-		l.c2sRaw = append(l.c2sRaw, bytes.Clone(raw))
-		l.c2sFrameCount++
 		hook := l.c2sHook
 		l.wireMu.Unlock()
-		select {
-		case l.c2sSignal <- struct{}{}:
-		default:
-		}
 		if hook != nil {
 			out, drop := hook(raw)
 			if drop {
+				recordC2S(raw)
 				return delivery.Local(delivery.SwitchAccepted, call, 0, nil), nil
 			}
 			for _, f := range out {
@@ -104,12 +114,14 @@ func newDCLink(t *testing.T, opts DataChannelOptions) *dcLink {
 					return env, delivery.Wrap(env, err)
 				}
 			}
+			recordC2S(raw)
 			return delivery.Local(delivery.SwitchAccepted, call, 0, nil), nil
 		}
 		if err := l.sealAndDeliver(&l.c2sMu, l.caller, l.callee, call, action, raw); err != nil {
 			env := delivery.Local(delivery.NotSubmitted, call, 0, err)
 			return env, delivery.Wrap(env, err)
 		}
+		recordC2S(raw)
 		return delivery.Local(delivery.SwitchAccepted, call, 0, nil), nil
 	})
 	l.callee.SetPacketSubmitForTest(func(ctx context.Context, call, action, text string) (delivery.Envelope, error) {
@@ -119,10 +131,10 @@ func newDCLink(t *testing.T, opts DataChannelOptions) *dcLink {
 		}
 		raw := []byte(text)
 		l.wireMu.Lock()
-		l.s2cRaw = append(l.s2cRaw, bytes.Clone(raw))
 		hold := l.holdCredits && IsDataChannelV2Frame(raw) && len(raw) > 5 && DataFrameKind(raw[5]) == DataFrameCredit
 		hook := l.s2cHook
 		if hold {
+			l.s2cRaw = append(l.s2cRaw, bytes.Clone(raw))
 			l.heldCredits = append(l.heldCredits, bytes.Clone(raw))
 		}
 		l.wireMu.Unlock()
@@ -136,6 +148,7 @@ func newDCLink(t *testing.T, opts DataChannelOptions) *dcLink {
 		if hook != nil {
 			out, drop := hook(raw)
 			if drop {
+				recordS2C(raw)
 				return delivery.Local(delivery.SwitchAccepted, call, 0, nil), nil
 			}
 			for _, f := range out {
@@ -144,12 +157,14 @@ func newDCLink(t *testing.T, opts DataChannelOptions) *dcLink {
 					return env, delivery.Wrap(env, err)
 				}
 			}
+			recordS2C(raw)
 			return delivery.Local(delivery.SwitchAccepted, call, 0, nil), nil
 		}
 		if err := l.sealAndDeliver(&l.s2cMu, l.callee, l.caller, call, action, raw); err != nil {
 			env := delivery.Local(delivery.NotSubmitted, call, 0, err)
 			return env, delivery.Wrap(env, err)
 		}
+		recordS2C(raw)
 		return delivery.Local(delivery.SwitchAccepted, call, 0, nil), nil
 	})
 	t.Cleanup(func() {
