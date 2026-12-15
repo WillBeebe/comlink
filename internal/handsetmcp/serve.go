@@ -49,6 +49,10 @@ func ServePairedWithOptions(ctx context.Context, path, roots, endpoint, ca strin
 	if err := opts.Auth.Validate(); err != nil {
 		return err
 	}
+	audience, err := opts.Auth.ResolveAudience(endpoint)
+	if err != nil {
+		return err
+	}
 	var release func()
 	defer func() {
 		if release != nil {
@@ -67,7 +71,7 @@ func ServePairedWithOptions(ctx context.Context, path, roots, endpoint, ca strin
 			if _, err := os.Lstat(path); err != nil {
 				return handset.Config{}, "", time.Time{}, err
 			}
-			cfg, err := handset.PublicProfile(path, roots, endpoint)
+			cfg, err := handset.PublicProfile(path, roots, audience)
 			cfg.Local = opts.Local
 			return cfg, "", time.Time{}, err
 		}

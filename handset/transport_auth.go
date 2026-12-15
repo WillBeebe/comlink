@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,18 +30,20 @@ const (
 )
 
 // TransportAuth configures optional client-side reverse-proxy authentication:
-// mTLS client certificates and custom HTTP request headers sourced from a
-// private JSON file or bounded local executable hook.
+// mTLS client certificates, custom HTTP request headers sourced from a private
+// JSON file or bounded local executable hook, and an optional canonical HTTPS
+// /mcp admission audience when dialing through a loopback reverse proxy.
 type TransportAuth struct {
 	ClientCert     string
 	ClientKey      string
 	AuthHeaderCmd  string
 	AuthHeaderFile string
+	Audience       string
 }
 
-// Enabled reports whether any proxy authentication field is configured.
+// Enabled reports whether any proxy authentication or audience field is configured.
 func (a TransportAuth) Enabled() bool {
-	return a.ClientCert != "" || a.ClientKey != "" || a.AuthHeaderCmd != "" || a.AuthHeaderFile != ""
+	return a.ClientCert != "" || a.ClientKey != "" || a.AuthHeaderCmd != "" || a.AuthHeaderFile != "" || a.Audience != ""
 }
 
 func (a TransportAuth) hasTLSClientCert() bool {
@@ -75,7 +79,45 @@ func (a TransportAuth) Validate() error {
 			return err
 		}
 	}
+	if a.Audience != "" {
+		if err := validateHTTPSAudience(a.Audience); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func validateHTTPSAudience(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "/mcp" {
+		return errors.New("audience must be a canonical HTTPS /mcp URL")
+	}
+	return nil
+}
+
+// ResolveAudience returns the admission audience for endpoint. When Audience is
+// unset it returns endpoint unchanged. When Audience differs from endpoint,
+// endpoint must target a loopback address so a client cannot silently bind
+// credentials for one remote authority while dialing a different remote host.
+func (a TransportAuth) ResolveAudience(endpoint string) (string, error) {
+	if a.Audience == "" {
+		return endpoint, nil
+	}
+	if err := validateHTTPSAudience(a.Audience); err != nil {
+		return "", err
+	}
+	if a.Audience == endpoint {
+		return a.Audience, nil
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "/mcp" {
+		return "", errors.New("HTTPS /mcp resource required")
+	}
+	ip := net.ParseIP(u.Hostname())
+	if (u.Scheme != "http" && u.Scheme != "https") || ip == nil || !ip.IsLoopback() {
+		return "", errors.New("audience override differing from endpoint requires a loopback proxy endpoint")
+	}
+	return a.Audience, nil
 }
 
 func (a TransportAuth) applyTLS(tlsCfg *tls.Config) error {

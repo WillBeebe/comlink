@@ -141,6 +141,10 @@ func EnrollmentOperationWithAuth(ctx context.Context, cfg Config, endpoint, ca, 
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "/mcp" || (u.Scheme != "https" && (u.Scheme != "http" || !net.ParseIP(u.Hostname()).IsLoopback())) {
 		return admission.Enrollment{}, newHandsetError(CodeInvalidConfig, false, 0, "config", "HTTPS /mcp resource required", err)
 	}
+	audience, err := auth.ResolveAudience(endpoint)
+	if err != nil {
+		return admission.Enrollment{}, newHandsetError(CodeInvalidConfig, false, 0, "config", err.Error(), err)
+	}
 	u.Path = "/enroll/mcp"
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	defer transport.CloseIdleConnections()
@@ -206,7 +210,7 @@ func EnrollmentOperationWithAuth(ctx context.Context, cfg Config, endpoint, ca, 
 		p := canonicalPolicy(*policy)
 		policy = &p
 	}
-	request, err := admission.Request(cfg.Identity, purpose, subscriber, endpoint, policy, time.Now())
+	request, err := admission.Request(cfg.Identity, purpose, subscriber, audience, policy, time.Now())
 	if err != nil {
 		return admission.Enrollment{}, err
 	}
@@ -223,7 +227,7 @@ func EnrollmentOperationWithAuth(ctx context.Context, cfg Config, endpoint, ca, 
 	if len(expectedNumber) > 0 && challenge.Credential.Number != expectedNumber[0] {
 		return admission.Enrollment{}, errors.New("authority did not assign the expected reserved number")
 	}
-	proof, err := admission.Approve(cfg.Identity, challenge, endpoint, cfg.Roots, time.Now())
+	proof, err := admission.Approve(cfg.Identity, challenge, audience, cfg.Roots, time.Now())
 	if err != nil {
 		return admission.Enrollment{}, err
 	}
@@ -306,7 +310,11 @@ func EnrollWithExpiry(ctx context.Context, path, roots, endpoint, ca string, aut
 }
 
 func enrollWithExpiry(ctx context.Context, path, roots, endpoint, ca string, auth TransportAuth, expected []string) (Config, string, time.Time, error) {
-	cfg, err := PublicProfile(path, roots, endpoint)
+	audience, err := auth.ResolveAudience(endpoint)
+	if err != nil {
+		return Config{}, "", time.Time{}, newHandsetError(CodeInvalidConfig, false, 0, "config", err.Error(), err)
+	}
+	cfg, err := PublicProfile(path, roots, audience)
 	if err != nil {
 		return cfg, "", time.Time{}, err
 	}
