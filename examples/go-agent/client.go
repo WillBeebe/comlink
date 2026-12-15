@@ -40,7 +40,7 @@ func ConnectWithMaxCalls(ctx context.Context, cancel context.CancelFunc, binary,
 	command := exec.CommandContext(ctx, binary, args...)
 	command.Stderr = io.Discard
 	transport := &Transport{Base: &mcp.CommandTransport{Command: command, TerminateDuration: 5 * time.Second}, Events: events, OnTerminal: terminal, Stop: cancel}
-	client := mcp.NewClient(&mcp.Implementation{Name: "comlink-go-starter", Version: "0.1.0"}, &mcp.ClientOptions{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Capabilities: &mcp.ClientCapabilities{Experimental: map[string]any{"comlink.fyi/events": map[string]int{"version": 1}}}})
+	client := mcp.NewClient(&mcp.Implementation{Name: "comlink-go-starter", Version: "0.1.0"}, &mcp.ClientOptions{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Capabilities: &mcp.ClientCapabilities{Experimental: map[string]any{"comlink.fyi/events": map[string]int{"version": 1}, "comlink.fyi/outcomes": map[string]int{"version": 1}}}})
 	session, e := client.Connect(ctx, transport, nil)
 	if e != nil {
 		return nil, e
