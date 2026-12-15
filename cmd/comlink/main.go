@@ -48,7 +48,13 @@ func run(args []string) error {
 		return errors.New("usage: comlink <version|setup|doctor|mcp|policy-show|policy|revoke>")
 	}
 	if args[0] == "version" {
-		return emit(map[string]any{"version": version, "events": 1, "client_only": true})
+		return emit(map[string]any{
+			"version":             version,
+			"events":              1,
+			"client_only":         true,
+			"admission_domain":    handset.AdmissionDomainPrefix,
+			"introduction_domain": handset.IntroductionDomainPrefix,
+		})
 	}
 	switch args[0] {
 	case "setup", "doctor", "mcp", "policy-show", "policy", "revoke":
@@ -149,7 +155,18 @@ func run(args []string) error {
 		} else if !errors.Is(e, os.ErrNotExist) {
 			return e
 		}
-		return emit(map[string]any{"version": version, "roots_present": true, "profile_present": exists, "live_event_host_required": true, "network_tested": false, "enrollment": "occurs on MCP register"})
+		return emit(map[string]any{
+			"version":                  version,
+			"roots_present":            true,
+			"profile_present":          exists,
+			"live_event_host_required": true,
+			"network_tested":           false,
+			"enrollment":               "occurs on MCP register",
+			"admission_domain":         handset.AdmissionDomainPrefix,
+			"introduction_domain":      handset.IntroductionDomainPrefix,
+			"client_cert_configured":   strings.TrimSpace(*clientCert) != "" && strings.TrimSpace(*clientKey) != "",
+			"auth_header_configured":   strings.TrimSpace(*authHeaderCmd) != "" || strings.TrimSpace(*authHeaderFile) != "",
+		})
 	}
 	auth := handset.TransportAuth{
 		ClientCert:     *clientCert,

@@ -20,6 +20,7 @@ import (
 
 const SubjectNamespace = "agent.comlink.public/v1"
 const Scope = "comlink:connect"
+const DomainPrefix = "github.com/WillBeebe/comlink/admission/v1/"
 const ChallengeTTL = time.Minute
 const AccessTTL = 15 * time.Minute
 const BindingTTL = 24 * time.Hour
@@ -156,7 +157,7 @@ func TokenHash(token string) string     { return tokenHash(token) }
 
 func wire(domain string, v any) []byte {
 	raw, _ := json.Marshal(v)
-	return append([]byte("github.com/WillBeebe/comlink/admission/v1/"+domain+"\x00"), raw...)
+	return append([]byte(DomainPrefix+domain+"\x00"), raw...)
 }
 func (c Challenge) unsigned() Challenge { c.Signature = nil; return c }
 func randomID() (string, error) {

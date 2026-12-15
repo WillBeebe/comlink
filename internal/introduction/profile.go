@@ -11,6 +11,8 @@ import (
 	"github.com/WillBeebe/nexum/v3/circuit"
 )
 
+const DomainPrefix = "github.com/WillBeebe/comlink/introduction/v1"
+
 type Profile struct {
 	Name string `json:"name"`
 	Bio  string `json:"bio"`
@@ -42,7 +44,7 @@ func (s Signed) wire(number string) []byte {
 		Session string  `json:"session"`
 		Profile Profile `json:"profile"`
 	}{number, s.Session, s.Profile})
-	return append([]byte("github.com/WillBeebe/comlink/introduction/v1\x00"), raw...)
+	return append([]byte(DomainPrefix+"\x00"), raw...)
 }
 func Sign(owner circuit.Identity, number, session string, p Profile) (*Signed, error) {
 	if !p.Valid() || session == "" || len(session) > 256 {

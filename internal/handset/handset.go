@@ -29,8 +29,10 @@ import (
 )
 
 const (
-	DefaultMaxCalls = 1
-	MaxCallsLimit   = 128
+	DefaultMaxCalls          = 1
+	MaxCallsLimit            = 128
+	AdmissionDomainPrefix    = admission.DomainPrefix
+	IntroductionDomainPrefix = introduction.DomainPrefix
 )
 
 type Config struct {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -30,6 +31,7 @@ import (
 
 	"github.com/WillBeebe/comlink/internal/admission"
 	"github.com/WillBeebe/comlink/internal/handset"
+	"github.com/WillBeebe/comlink/internal/introduction"
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/identity"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -446,4 +448,169 @@ func startCmdMTLSEnrollServer(t *testing.T, bundle cmdMTLSBundle, mother circuit
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+func runCaptureJSON(t *testing.T, args []string) (map[string]any, string) {
+	t.Helper()
+	origStdout := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe failed: %v", err)
+	}
+	os.Stdout = w
+	defer func() {
+		os.Stdout = origStdout
+	}()
+
+	var buf bytes.Buffer
+	copyDone := make(chan error, 1)
+	go func() {
+		_, cpErr := io.Copy(&buf, r)
+		copyDone <- cpErr
+	}()
+
+	runErr := run(args)
+	_ = w.Close()
+	os.Stdout = origStdout
+	cpErr := <-copyDone
+	_ = r.Close()
+
+	if runErr != nil {
+		t.Fatalf("run(%v) failed: %v", args, runErr)
+	}
+	if cpErr != nil {
+		t.Fatalf("reading stdout for run(%v) failed: %v", args, cpErr)
+	}
+
+	raw := buf.String()
+	var decoded map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &decoded); err != nil {
+		t.Fatalf("unmarshal stdout JSON %q: %v", raw, err)
+	}
+	return decoded, raw
+}
+
+func TestVersionJSONIncludesWireDomains(t *testing.T) {
+	got, _ := runCaptureJSON(t, []string{"version"})
+
+	if got["version"] != version {
+		t.Fatalf("version = %v, want %q", got["version"], version)
+	}
+	if got["events"] != float64(1) {
+		t.Fatalf("events = %v, want 1", got["events"])
+	}
+	if got["client_only"] != true {
+		t.Fatalf("client_only = %v, want true", got["client_only"])
+	}
+	if handset.AdmissionDomainPrefix != admission.DomainPrefix {
+		t.Fatalf("handset.AdmissionDomainPrefix = %q, want %q", handset.AdmissionDomainPrefix, admission.DomainPrefix)
+	}
+	if handset.IntroductionDomainPrefix != introduction.DomainPrefix {
+		t.Fatalf("handset.IntroductionDomainPrefix = %q, want %q", handset.IntroductionDomainPrefix, introduction.DomainPrefix)
+	}
+	if got["admission_domain"] != admission.DomainPrefix {
+		t.Fatalf("admission_domain = %v, want %q", got["admission_domain"], admission.DomainPrefix)
+	}
+	if got["introduction_domain"] != introduction.DomainPrefix {
+		t.Fatalf("introduction_domain = %v, want %q", got["introduction_domain"], introduction.DomainPrefix)
+	}
+	if !strings.HasPrefix(string(admission.Wire("challenge", "probe")), admission.DomainPrefix) {
+		t.Fatalf("admission.Wire does not begin with DomainPrefix %q", admission.DomainPrefix)
+	}
+}
+
+func TestDoctorJSONWireDomainsAndProxyAuthBooleans(t *testing.T) {
+	stateDir := filepath.Join(t.TempDir(), "state")
+	if _, _ = runCaptureJSON(t, []string{"setup", "--state", stateDir}); stateDir == "" {
+		t.Fatal("unreachable")
+	}
+
+	clearProxyEnv := func(t *testing.T) {
+		t.Helper()
+		t.Setenv("COMLINK_CLIENT_CERT", "")
+		t.Setenv("COMLINK_CLIENT_KEY", "")
+		t.Setenv("COMLINK_AUTH_HEADER_CMD", "")
+		t.Setenv("COMLINK_AUTH_HEADER_FILE", "")
+	}
+
+	t.Run("defaults_unset", func(t *testing.T) {
+		clearProxyEnv(t)
+		got, _ := runCaptureJSON(t, []string{"doctor", "--state", stateDir})
+
+		if got["roots_present"] != true || got["profile_present"] != false || got["live_event_host_required"] != true || got["network_tested"] != false {
+			t.Fatalf("unexpected doctor baseline fields: %v", got)
+		}
+		if got["admission_domain"] != admission.DomainPrefix {
+			t.Fatalf("admission_domain = %v, want %q", got["admission_domain"], admission.DomainPrefix)
+		}
+		if got["introduction_domain"] != introduction.DomainPrefix {
+			t.Fatalf("introduction_domain = %v, want %q", got["introduction_domain"], introduction.DomainPrefix)
+		}
+		if got["client_cert_configured"] != false {
+			t.Fatalf("client_cert_configured = %v, want false", got["client_cert_configured"])
+		}
+		if got["auth_header_configured"] != false {
+			t.Fatalf("auth_header_configured = %v, want false", got["auth_header_configured"])
+		}
+	})
+
+	t.Run("flags_configured_without_leaking_paths", func(t *testing.T) {
+		clearProxyEnv(t)
+		got, raw := runCaptureJSON(t, []string{
+			"doctor",
+			"--state", stateDir,
+			"--client-cert", "/secret/dir/client.crt",
+			"--client-key", "/secret/dir/client.key",
+			"--auth-header-file", "/secret/dir/headers.json",
+		})
+		if got["client_cert_configured"] != true {
+			t.Fatalf("client_cert_configured = %v, want true", got["client_cert_configured"])
+		}
+		if got["auth_header_configured"] != true {
+			t.Fatalf("auth_header_configured = %v, want true", got["auth_header_configured"])
+		}
+		for _, secret := range []string{"/secret/dir", "client.crt", "client.key", "headers.json"} {
+			if strings.Contains(raw, secret) {
+				t.Fatalf("doctor output leaked path/secret %q: %s", secret, raw)
+			}
+		}
+	})
+
+	t.Run("env_unpaired_cert_and_auth_cmd_without_leaking_secrets", func(t *testing.T) {
+		clearProxyEnv(t)
+		t.Setenv("COMLINK_CLIENT_CERT", "/env/secret/only-cert.pem")
+		t.Setenv("COMLINK_AUTH_HEADER_CMD", "/env/secret/token-helper --token=supersecret")
+
+		got, raw := runCaptureJSON(t, []string{"doctor", "--state", stateDir})
+		if got["client_cert_configured"] != false {
+			t.Fatalf("client_cert_configured = %v, want false when client-key missing", got["client_cert_configured"])
+		}
+		if got["auth_header_configured"] != true {
+			t.Fatalf("auth_header_configured = %v, want true", got["auth_header_configured"])
+		}
+		for _, secret := range []string{"/env/secret", "only-cert.pem", "token-helper", "supersecret"} {
+			if strings.Contains(raw, secret) {
+				t.Fatalf("doctor output leaked env path/command %q: %s", secret, raw)
+			}
+		}
+	})
+
+	t.Run("env_cert_and_key_both_set", func(t *testing.T) {
+		clearProxyEnv(t)
+		t.Setenv("COMLINK_CLIENT_CERT", "/env/secret/client.crt")
+		t.Setenv("COMLINK_CLIENT_KEY", "/env/secret/client.key")
+
+		got, raw := runCaptureJSON(t, []string{"doctor", "--state", stateDir})
+		if got["client_cert_configured"] != true {
+			t.Fatalf("client_cert_configured = %v, want true", got["client_cert_configured"])
+		}
+		if got["auth_header_configured"] != false {
+			t.Fatalf("auth_header_configured = %v, want false", got["auth_header_configured"])
+		}
+		for _, secret := range []string{"/env/secret", "client.crt", "client.key"} {
+			if strings.Contains(raw, secret) {
+				t.Fatalf("doctor output leaked env cert/key path %q: %s", secret, raw)
+			}
+		}
+	})
 }
