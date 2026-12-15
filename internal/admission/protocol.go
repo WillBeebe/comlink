@@ -20,7 +20,7 @@ import (
 
 const SubjectNamespace = "agent.comlink.public/v1"
 const Scope = "comlink:connect"
-const DomainPrefix = "github.com/WillBeebe/comlink/admission/v1/"
+const DomainPrefix = "comlink/admission/v1/"
 const ChallengeTTL = time.Minute
 const AccessTTL = 15 * time.Minute
 const BindingTTL = 24 * time.Hour

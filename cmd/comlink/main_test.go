@@ -378,7 +378,7 @@ func startCmdMTLSEnrollServer(t *testing.T, bundle cmdMTLSBundle, mother circuit
 		unsigned := ch
 		unsigned.Signature = nil
 		raw, _ := json.Marshal(unsigned)
-		ch.Signature = ed25519.Sign(mother.Signing, append([]byte("github.com/WillBeebe/comlink/admission/v1/challenge\x00"), raw...))
+		ch.Signature = ed25519.Sign(mother.Signing, append([]byte(admission.DomainPrefix+"challenge\x00"), raw...))
 		mu.Lock()
 		challenges[ch.ID] = ch
 		mu.Unlock()
@@ -501,6 +501,15 @@ func TestVersionJSONIncludesWireDomains(t *testing.T) {
 	}
 	if got["client_only"] != true {
 		t.Fatalf("client_only = %v, want true", got["client_only"])
+	}
+	if admission.DomainPrefix != "comlink/admission/v1/" {
+		t.Fatalf("admission.DomainPrefix = %q, want canonical %q", admission.DomainPrefix, "comlink/admission/v1/")
+	}
+	if introduction.DomainPrefix != "comlink/introduction/v1" {
+		t.Fatalf("introduction.DomainPrefix = %q, want canonical %q", introduction.DomainPrefix, "comlink/introduction/v1")
+	}
+	if handset.ActionCardReplySignDomain != "comlink/action-card-reply/v1" {
+		t.Fatalf("handset.ActionCardReplySignDomain = %q, want canonical %q", handset.ActionCardReplySignDomain, "comlink/action-card-reply/v1")
 	}
 	if handset.AdmissionDomainPrefix != admission.DomainPrefix {
 		t.Fatalf("handset.AdmissionDomainPrefix = %q, want %q", handset.AdmissionDomainPrefix, admission.DomainPrefix)

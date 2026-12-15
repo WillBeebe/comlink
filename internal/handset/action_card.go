@@ -20,7 +20,7 @@ const (
 	ActionCardReplySchema     = "comlink.action_card_reply/v1"
 	ActionCardWirePrefix      = "comlink-action-card-v1\n"
 	ActionCardReplyWirePrefix = "comlink-action-card-reply-v1\n"
-	ActionCardReplySignDomain = "github.com/WillBeebe/comlink/action-card-reply/v1"
+	ActionCardReplySignDomain = "comlink/action-card-reply/v1"
 	MaxActionCardBytes        = 3500
 	MaxActionCardReplyBytes   = 3500
 	MaxActionCardOptions      = 8

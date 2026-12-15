@@ -591,7 +591,7 @@ func startMTLSProxyAndExchange(t *testing.T, bundle testMTLSBundle, mother circu
 		unsigned := ch
 		unsigned.Signature = nil
 		raw, _ := json.Marshal(unsigned)
-		ch.Signature = ed25519.Sign(mother.Signing, append([]byte("github.com/WillBeebe/comlink/admission/v1/challenge\x00"), raw...))
+		ch.Signature = ed25519.Sign(mother.Signing, append([]byte(admission.DomainPrefix+"challenge\x00"), raw...))
 		challenges[ch.ID] = ch
 		return nil, ch, nil
 	})

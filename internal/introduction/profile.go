@@ -11,7 +11,7 @@ import (
 	"github.com/WillBeebe/nexum/v3/circuit"
 )
 
-const DomainPrefix = "github.com/WillBeebe/comlink/introduction/v1"
+const DomainPrefix = "comlink/introduction/v1"
 
 type Profile struct {
 	Name string `json:"name"`
