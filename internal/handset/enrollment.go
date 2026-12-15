@@ -16,6 +16,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/WillBeebe/comlink/internal/admission"
@@ -29,7 +31,7 @@ func PublicProfile(path, rootsFile, audience string) (Config, error) {
 	rootsRaw, err := os.ReadFile(rootsFile)
 	var roots map[string]string
 	if err != nil || len(rootsRaw) > 65536 || json.Unmarshal(rootsRaw, &roots) != nil || len(roots) == 0 {
-		return Config{}, errors.New("pinned public roots required")
+		return Config{}, newHandsetError(CodeInvalidConfig, false, 0, "config", "pinned public roots required", err)
 	}
 	var cfg Config
 	st, err := os.Lstat(path)
@@ -62,14 +64,14 @@ func PublicProfile(path, rootsFile, audience string) (Config, error) {
 		return cfg, err
 	}
 	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Size() > 65536 {
-		return cfg, errors.New("private public-enrollment profile required")
+		return cfg, newHandsetError(CodeInvalidConfig, false, 0, "config", "private public-enrollment profile required", err)
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil || json.Unmarshal(raw, &cfg) != nil {
-		return cfg, errors.New("invalid enrollment profile")
+		return cfg, newHandsetError(CodeInvalidConfig, false, 0, "config", "invalid enrollment profile", err)
 	}
 	if _, err = cfg.Identity.Public(); err != nil || cfg.Audience != audience || !equal(cfg.Roots, roots) {
-		return cfg, errors.New("profile authority differs from configured resource")
+		return cfg, newHandsetError(CodeInvalidConfig, false, 0, "config", "profile authority differs from configured resource", err)
 	}
 	return cfg, nil
 }
@@ -124,7 +126,7 @@ func canonicalPolicy(p admission.CallPolicy) admission.CallPolicy {
 func EnrollmentOperation(ctx context.Context, cfg Config, endpoint, ca, purpose, subscriber string, policy *admission.CallPolicy, expectedNumber ...string) (admission.Enrollment, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "/mcp" || (u.Scheme != "https" && (u.Scheme != "http" || !net.ParseIP(u.Hostname()).IsLoopback())) {
-		return admission.Enrollment{}, errors.New("HTTPS /mcp resource required")
+		return admission.Enrollment{}, newHandsetError(CodeInvalidConfig, false, 0, "config", "HTTPS /mcp resource required", err)
 	}
 	u.Path = "/enroll/mcp"
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -140,22 +142,39 @@ func EnrollmentOperation(ctx context.Context, cfg Config, endpoint, ca, purpose,
 			roots = x509.NewCertPool()
 		}
 		if !roots.AppendCertsFromPEM(raw) {
-			return admission.Enrollment{}, errors.New("invalid CA")
+			return admission.Enrollment{}, newHandsetError(CodeInvalidConfig, false, 0, "config", "invalid CA", nil)
 		}
 		transport.TLSClientConfig.RootCAs = roots
 	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "comlink-enrollment-client", Version: "1.0.0"}, &mcp.ClientOptions{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: u.String(), HTTPClient: &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}}, nil)
+	var lastStatus atomic.Int32
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: u.String(), HTTPClient: &http.Client{Transport: statusTransport{base: transport, status: &lastStatus}, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}}, nil)
 	if err != nil {
-		return admission.Enrollment{}, errors.New("enrollment connection failed")
+		return admission.Enrollment{}, classifyHTTPOrNet(int(lastStatus.Load()), err, "enroll", "enrollment connection failed")
 	}
 	defer session.Close()
 	call := func(name string, in, out any) error {
+		lastStatus.Store(0)
 		r, e := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: in})
-		if e != nil || r.IsError {
-			return admission.ErrDenied
+		if e != nil {
+			return classifyHTTPOrNet(int(lastStatus.Load()), e, "enroll", "")
+		}
+		if r.IsError {
+			st := int(lastStatus.Load())
+			txt := firstToolText(r)
+			lower := strings.ToLower(txt)
+			if st == http.StatusTooManyRequests || st == http.StatusBadGateway || st == http.StatusServiceUnavailable || st == http.StatusGatewayTimeout {
+				return classifyHTTPOrNet(st, admission.ErrDenied, "enroll", "")
+			}
+			if strings.Contains(lower, "revok") {
+				return newHandsetError(CodeRevoked, false, st, "enroll", admission.ErrDenied.Error(), admission.ErrDenied)
+			}
+			if st == http.StatusForbidden {
+				return newHandsetError(CodeForbidden, false, st, "enroll", admission.ErrDenied.Error(), admission.ErrDenied)
+			}
+			return newHandsetError(CodeUnauthorized, false, st, "enroll", admission.ErrDenied.Error(), admission.ErrDenied)
 		}
 		raw, e := json.Marshal(r.StructuredContent)
 		if e != nil || len(raw) > 65536 || json.Unmarshal(raw, out) != nil {

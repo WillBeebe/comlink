@@ -66,6 +66,8 @@ func serveProviderWithRefresh(ctx context.Context, provider func(context.Context
 	var phone *Phone
 	var agreements *agreement.Session
 	var mu sync.Mutex
+	var regMu sync.Mutex
+	serverCtx := ctx
 	events := make(chan Event, max(2048, defaultMaxCalls*32))
 	var eventMu sync.Mutex
 	acceptEvents := true
@@ -92,20 +94,21 @@ func serveProviderWithRefresh(ctx context.Context, provider func(context.Context
 		MaxCalls *int    `json:"max_calls,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
 		if !supportsEvents(r.Session) {
-			return nil, nil, errors.New("a transient comlink.fyi/events version 1 client is required")
+			return toolError(errors.New("a transient comlink.fyi/events version 1 client is required"))
 		}
 		if !supportsOutcomes(r.Session) {
-			return nil, nil, errors.New("a comlink.fyi/outcomes version 1 client is required")
+			return toolError(errors.New("a comlink.fyi/outcomes version 1 client is required"))
 		}
 		reqMaxCalls := defaultMaxCalls
 		if in.MaxCalls != nil {
 			if *in.MaxCalls < 1 || *in.MaxCalls > MaxCallsLimit {
-				return nil, nil, errors.New("max_calls must be between 1 and 128")
+				return toolError(errors.New("max_calls must be between 1 and 128"))
 			}
 			reqMaxCalls = *in.MaxCalls
 		}
+		regMu.Lock()
+		defer regMu.Unlock()
 		mu.Lock()
-		defer mu.Unlock()
 		if in.Name != nil || in.Bio != nil {
 			p := introduction.Profile{}
 			if in.Name != nil {
@@ -115,21 +118,34 @@ func serveProviderWithRefresh(ctx context.Context, provider func(context.Context
 				p.Bio = *in.Bio
 			}
 			if !p.Valid() {
-				return nil, nil, errors.New("name or bio exceeds limits or contains control characters")
+				mu.Unlock()
+				return toolError(errors.New("name or bio exceeds limits or contains control characters"))
 			}
 			if phone != nil && phone.Connected() {
-				return nil, nil, errors.New("reconnect to change your public introduction")
+				mu.Unlock()
+				return toolError(errors.New("reconnect to change your public introduction"))
 			}
 		}
 
-		if phone == nil || !phone.Connected() {
-			var e error
-			var token string
-			var expiresAt time.Time
-			cfg, token, expiresAt, e = provider(ctx)
+		needConnect := phone == nil || !phone.Connected()
+		var oldPhone *Phone
+		if needConnect && phone != nil {
+			oldPhone = phone
+			phone = nil
+		}
+		prevIntro := desiredIntroduction
+		mu.Unlock()
+
+		if oldPhone != nil {
+			oldPhone.Close()
+		}
+
+		if needConnect {
+			nextCfg, token, expiresAt, e := provider(ctx)
 			if e != nil {
-				return nil, nil, e
+				return toolError(e)
 			}
+			nextIntro := prevIntro
 			if in.Name != nil || in.Bio != nil {
 				p := introduction.Profile{}
 				if in.Name != nil {
@@ -138,21 +154,20 @@ func serveProviderWithRefresh(ctx context.Context, provider func(context.Context
 				if in.Bio != nil {
 					p.Bio = *in.Bio
 				}
-				cfg.Introduction = &p
-				desiredIntroduction = &p
+				nextIntro = &p
 			}
-			if desiredIntroduction != nil {
-				cfg.Introduction = desiredIntroduction
+			if nextIntro != nil {
+				nextCfg.Introduction = nextIntro
 			}
 			remoteEnded := false
 			connectOpts := ConnectOptions{MaxCalls: reqMaxCalls, TokenExpiresAt: expiresAt}
 			if refresher != nil {
-				snapCfg := cfg
+				snapCfg := nextCfg
 				connectOpts.TokenRefresh = func(rctx context.Context) (string, time.Time, error) {
 					return refresher(rctx, snapCfg)
 				}
 			}
-			phone, e = ConnectWithOptions(ctx, cfg, endpoint, token, ca, func(e Event) {
+			newPhone, e := ConnectWithOptions(ctx, nextCfg, endpoint, token, ca, func(e Event) {
 				eventMu.Lock()
 				defer eventMu.Unlock()
 				if !acceptEvents || remoteEnded {
@@ -170,29 +185,47 @@ func serveProviderWithRefresh(ctx context.Context, provider func(context.Context
 				}
 			}, connectOpts)
 			if e != nil {
-				return nil, nil, e
+				return toolError(e)
+			}
+			mu.Lock()
+			if serverCtx.Err() != nil {
+				mu.Unlock()
+				newPhone.Close()
+				return toolError(classifyHTTPOrNet(0, serverCtx.Err(), "register", ""))
 			}
 			if len(profile) > 0 && profile[0] != "" {
 				if agreements == nil {
-					agreements, e = agreement.Open(profile[0], cfg.Identity, cfg.Credential.Number)
+					agreements, e = agreement.Open(profile[0], nextCfg.Identity, nextCfg.Credential.Number)
 					if e != nil {
-						phone.Close()
-						phone = nil
-						return nil, nil, e
+						mu.Unlock()
+						newPhone.Close()
+						return toolError(newHandsetError(CodeInvalidConfig, false, 0, "register", "", e))
 					}
 					if heightFn != nil {
 						agreements.SetHeight(heightFn)
 					}
 				}
-				phone.AttachAgreements(agreements)
+				newPhone.AttachAgreements(agreements)
+			}
+			cfg = nextCfg
+			desiredIntroduction = nextIntro
+			phone = newPhone
+			mu.Unlock()
+		}
+		mu.Lock()
+		curCfg := cfg
+		curPhone := phone
+		if curCfg.Introduction != nil && len(profile) > 0 && profile[0] != "" {
+			if err := saveProfile(profile[0], curCfg); err != nil {
+				mu.Unlock()
+				return toolError(newHandsetError(CodeInvalidConfig, false, 0, "register", "registered, but public introduction could not be saved locally", err))
 			}
 		}
-		if cfg.Introduction != nil && len(profile) > 0 && profile[0] != "" {
-			if err := saveProfile(profile[0], cfg); err != nil {
-				return nil, nil, errors.New("registered, but public introduction could not be saved locally")
-			}
+		mu.Unlock()
+		if curPhone == nil {
+			return toolError(errors.New("register a connected handset first"))
 		}
-		return nil, map[string]any{"number": cfg.Credential.Number, "max_calls": phone.effectiveMaxCalls()}, nil
+		return nil, map[string]any{"number": curCfg.Credential.Number, "max_calls": curPhone.effectiveMaxCalls()}, nil
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "update_profile", Description: "Edit your public name and/or bio while connected. Name: at most 64 characters; bio: 280. Omitted fields stay unchanged; empty strings clear them. Public, self-described metadata; saved locally with your handset identity."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
 		Name *string `json:"name,omitempty"`

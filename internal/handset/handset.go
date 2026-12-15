@@ -55,10 +55,11 @@ type liveCall struct {
 // observation, opt-in multi-call concurrency (MaxCalls in 1..128, default 1),
 // and proactive bearer token rotation before AccessTTL expires.
 type ConnectOptions struct {
-	Observe        func(int)
-	MaxCalls       int
-	TokenExpiresAt time.Time
-	TokenRefresh   func(context.Context) (token string, expiresAt time.Time, err error)
+	Observe          func(int)
+	MaxCalls         int
+	MaxStreamRetries int
+	TokenExpiresAt   time.Time
+	TokenRefresh     func(context.Context) (token string, expiresAt time.Time, err error)
 }
 
 // BroadcastResult captures the outcome of sending agreement envelopes on one
@@ -184,11 +185,11 @@ func ConnectWithOptions(ctx context.Context, cfg Config, endpoint, token, ca str
 		maxCalls = DefaultMaxCalls
 	}
 	if maxCalls > MaxCallsLimit {
-		return nil, errors.New("max_calls must be between 1 and 128")
+		return nil, newHandsetError(CodeInvalidRequest, false, 0, "config", "max_calls must be between 1 and 128", nil)
 	}
 	public, e := cfg.Identity.Public()
 	if e != nil || public.ID() != cfg.Credential.Owner.ID() || cfg.Credential.Admitted(cfg.Roots) != nil {
-		return nil, errors.New("invalid endpoint identity or credential")
+		return nil, newHandsetError(CodeInvalidConfig, false, 0, "config", "invalid endpoint identity or credential", e)
 	}
 	p := &Phone{Config: cfg, maxCalls: maxCalls, calls: map[string]*liveCall{}, notify: notify, done: make(chan struct{})}
 	if cfg.Local != nil {
@@ -207,7 +208,7 @@ func ConnectWithOptions(ctx context.Context, cfg Config, endpoint, token, ca str
 	}
 	u, e := url.Parse(endpoint)
 	if e != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "/mcp" || (u.Scheme != "https" && (u.Scheme != "http" || !net.ParseIP(u.Hostname()).IsLoopback())) {
-		return nil, errors.New("HTTPS /mcp endpoint required (HTTP only on loopback)")
+		return nil, newHandsetError(CodeInvalidConfig, false, 0, "config", "HTTPS /mcp endpoint required (HTTP only on loopback)", e)
 	}
 	transport := newHandsetHTTPTransport(maxCalls)
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS13}
@@ -221,13 +222,20 @@ func ConnectWithOptions(ctx context.Context, cfg Config, endpoint, token, ca str
 			roots = x509.NewCertPool()
 		}
 		if !roots.AppendCertsFromPEM(raw) {
-			return nil, errors.New("invalid CA")
+			return nil, newHandsetError(CodeInvalidConfig, false, 0, "config", "invalid CA", nil)
 		}
 		transport.TLSClientConfig.RootCAs = roots
 	}
 	p.transport = transport
 	tokenStore := newTokenStore(token)
-	httpClient := &http.Client{Transport: authTransport{base: transport, token: tokenStore, observe: opts.Observe}, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}
+	var lastStatus atomic.Int32
+	observe := func(st int) {
+		lastStatus.Store(int32(st))
+		if opts.Observe != nil {
+			opts.Observe(st)
+		}
+	}
+	httpClient := &http.Client{Transport: authTransport{base: transport, token: tokenStore, observe: observe}, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}
 	client := mcp.NewClient(&mcp.Implementation{Name: "comlink-handset", Version: "0.1.0"}, &mcp.ClientOptions{
 		KeepAlive: 10 * time.Second,
 		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -242,13 +250,18 @@ func ConnectWithOptions(ctx context.Context, cfg Config, endpoint, token, ca str
 			}
 		},
 	})
-	p.remote, e = client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: endpoint, HTTPClient: httpClient}, nil)
+	lastStatus.Store(0)
+	p.remote, e = client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: endpoint, HTTPClient: httpClient, MaxRetries: opts.MaxStreamRetries}, nil)
 	if e != nil {
-		return nil, e
+		st := int(lastStatus.Load())
+		transport.CloseIdleConnections()
+		return nil, classifyHTTPOrNet(st, e, "connect", "")
 	}
+	lastStatus.Store(0)
 	if e = p.remote.SetLoggingLevel(ctx, &mcp.SetLoggingLevelParams{Level: "info"}); e != nil {
+		st := int(lastStatus.Load())
 		p.Close()
-		return nil, e
+		return nil, classifyHTTPOrNet(st, e, "connect", "")
 	}
 	args := map[string]any{"credential": cfg.Credential, "proof": circuit.RegistrationProof(cfg.Identity, p.remote.ID())}
 	if maxCalls > 1 {
@@ -258,18 +271,27 @@ func ConnectWithOptions(ctx context.Context, cfg Config, endpoint, token, ca str
 		signed, err := introduction.Sign(cfg.Identity, cfg.Credential.Number, p.remote.ID(), *cfg.Introduction)
 		if err != nil {
 			p.Close()
-			return nil, err
+			return nil, newHandsetError(CodeInvalidRequest, false, 0, "register", "", err)
 		}
 		args["introduction"] = signed
 	}
+	lastStatus.Store(0)
 	if _, e = p.rpc(ctx, "register", args); e != nil {
+		st := int(lastStatus.Load())
 		p.Close()
-		return nil, e
+		return nil, classifyRegisterRPCError(st, e)
 	}
 	if p.local != nil {
 		p.startLocal()
 	}
-	go func() { _ = p.remote.Wait(); p.disconnected() }()
+	go func() {
+		_ = p.remote.Wait()
+		p.disconnected()
+		_ = p.remote.Close()
+		if p.transport != nil {
+			p.transport.CloseIdleConnections()
+		}
+	}()
 	if opts.TokenRefresh != nil {
 		go p.runTokenRefresh(tokenStore, opts.TokenExpiresAt, opts.TokenRefresh)
 	}
@@ -389,6 +411,9 @@ func (p *Phone) Connected() bool {
 
 func (p *Phone) disconnected() {
 	ids, first := p.markDisconnected()
+	if first && p.transport != nil {
+		p.transport.CloseIdleConnections()
+	}
 	p.notifyDisconnected(ids, first)
 }
 
