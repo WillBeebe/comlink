@@ -71,6 +71,7 @@ func run(args []string) error {
 	file := fs.String("file", "", "existing handset profile path")
 	roots := fs.String("roots", "", "pinned public issuer roots path")
 	endpoint := fs.String("endpoint", endpointDefault, "HTTPS MCP resource")
+	audienceFlag := fs.String("audience", strings.TrimSpace(os.Getenv("COMLINK_AUDIENCE")), "optional canonical HTTPS /mcp admission audience when dialing through a loopback proxy")
 	ca := fs.String("ca", "", "optional trusted CA file")
 	clientCert := fs.String("client-cert", strings.TrimSpace(os.Getenv("COMLINK_CLIENT_CERT")), "optional mTLS client certificate PEM file")
 	clientKey := fs.String("client-key", strings.TrimSpace(os.Getenv("COMLINK_CLIENT_KEY")), "optional mTLS client private key PEM file")
@@ -104,7 +105,7 @@ func run(args []string) error {
 		*roots = filepath.Join(*dir, "roots.json")
 	}
 	if args[0] == "setup" {
-		if *endpoint != endpointDefault {
+		if *endpoint != endpointDefault || (*audienceFlag != "" && *audienceFlag != endpointDefault) {
 			return errors.New("setup pins the production authority only")
 		}
 		if err = privateDir(*dir); err != nil {
@@ -173,6 +174,7 @@ func run(args []string) error {
 		ClientKey:      *clientKey,
 		AuthHeaderCmd:  *authHeaderCmd,
 		AuthHeaderFile: *authHeaderFile,
+		Audience:       strings.TrimSpace(*audienceFlag),
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -199,7 +201,11 @@ func run(args []string) error {
 	if _, err = os.Stat(*file); err != nil {
 		return errors.New("enroll this endpoint first")
 	}
-	cfg, err := handset.PublicProfile(*file, *roots, *endpoint)
+	audience, err := auth.ResolveAudience(*endpoint)
+	if err != nil {
+		return err
+	}
+	cfg, err := handset.PublicProfile(*file, *roots, audience)
 	if err != nil {
 		return err
 	}

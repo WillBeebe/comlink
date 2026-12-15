@@ -873,3 +873,49 @@ func TestServeProviderWithAuthMTLS(t *testing.T) {
 		t.Fatalf("serveProviderWithRefreshAndAuth exited with error: %v", err)
 	}
 }
+
+func TestTransportAuthResolveAudience(t *testing.T) {
+	cases := []struct {
+		name     string
+		audience string
+		endpoint string
+		want     string
+		wantErr  bool
+	}{
+		{"unset_returns_endpoint", "", "https://relay.example/mcp", "https://relay.example/mcp", false},
+		{"matching_https", "https://relay.example/mcp", "https://relay.example/mcp", "https://relay.example/mcp", false},
+		{"loopback_http_override", "https://relay.example/mcp", "http://127.0.0.1:7445/mcp", "https://relay.example/mcp", false},
+		{"loopback_ipv6_override", "https://relay.example/mcp", "http://[::1]:7445/mcp", "https://relay.example/mcp", false},
+		{"remote_mismatch_rejected", "https://relay.example/mcp", "https://other.example/mcp", "", true},
+		{"http_audience_rejected", "http://127.0.0.1:7445/mcp", "http://127.0.0.1:7445/mcp", "", true},
+		{"bad_path_rejected", "https://relay.example/other", "http://127.0.0.1:7445/mcp", "", true},
+		{"query_rejected", "https://relay.example/mcp?x=1", "http://127.0.0.1:7445/mcp", "", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := (TransportAuth{Audience: tc.audience}).ResolveAudience(tc.endpoint)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("ResolveAudience(%q, %q) = %q, want error", tc.audience, tc.endpoint, got)
+				}
+				return
+			}
+			if err != nil || got != tc.want {
+				t.Fatalf("ResolveAudience(%q, %q) = (%q, %v), want (%q, nil)", tc.audience, tc.endpoint, got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestTransportAuthAudienceOverrideRejectsRemoteBeforeDial(t *testing.T) {
+	dir := t.TempDir()
+	rootsPath := filepath.Join(dir, "roots.json")
+	if err := os.WriteFile(rootsPath, []byte(`{"mother00":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	auth := TransportAuth{Audience: "https://relay.example/mcp"}
+	_, _, err := EnrollWithAuth(context.Background(), filepath.Join(dir, "handset.json"), rootsPath, "https://other.example/mcp", "", auth)
+	if err == nil || !strings.Contains(err.Error(), "loopback") {
+		t.Fatalf("EnrollWithAuth error = %v, want loopback audience error", err)
+	}
+}
