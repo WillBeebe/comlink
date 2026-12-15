@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/WillBeebe/comlink/internal/admission"
+	"github.com/WillBeebe/comlink/admission"
+	"github.com/WillBeebe/comlink/handset"
 	"github.com/WillBeebe/comlink/internal/authority"
 	"github.com/WillBeebe/comlink/internal/exchange"
-	"github.com/WillBeebe/comlink/internal/handset"
 	"github.com/WillBeebe/comlink/internal/ownership"
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/modelcontextprotocol/go-sdk/mcp"

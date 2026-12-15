@@ -18,8 +18,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/WillBeebe/comlink/handset"
 	"github.com/WillBeebe/comlink/internal/exchange"
-	"github.com/WillBeebe/comlink/internal/handset"
+	"github.com/WillBeebe/comlink/internal/handsetmcp"
 	"github.com/WillBeebe/comlink/internal/nexumtools"
 	"github.com/WillBeebe/nexum/v3/circuit"
 )
@@ -213,9 +214,9 @@ func run(args []string) error {
 		if *enroll {
 			ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer cancel()
-			return handset.ServePairedWithOptions(ctx, *file, *rootsFile, *endpoint, *ca, handset.ServeOptions{
+			return handsetmcp.ServePairedWithOptions(ctx, *file, *rootsFile, *endpoint, *ca, handsetmcp.ServeOptions{
 				MaxCalls: *maxCalls,
-				Packs:    []handset.ToolPack{nexumtools.New(nil)},
+				Packs:    []handsetmcp.ToolPack{nexumtools.New(nil)},
 			})
 		}
 	}
@@ -234,9 +235,9 @@ func run(args []string) error {
 		if e = privateRead(*file, &cfg); e != nil {
 			return e
 		}
-		return handset.ServeWithOptions(ctx, cfg, *endpoint, token, *ca, handset.ServeOptions{
+		return handsetmcp.ServeWithOptions(ctx, cfg, *endpoint, token, *ca, handsetmcp.ServeOptions{
 			MaxCalls: *maxCalls,
-			Packs:    []handset.ToolPack{nexumtools.New(nil)},
+			Packs:    []handsetmcp.ToolPack{nexumtools.New(nil)},
 		}, *file)
 	}
 	var roots map[string]string

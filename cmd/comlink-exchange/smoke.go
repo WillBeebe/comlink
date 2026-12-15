@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/WillBeebe/comlink/internal/admission"
-	"github.com/WillBeebe/comlink/internal/handset"
+	"github.com/WillBeebe/comlink/admission"
+	"github.com/WillBeebe/comlink/handset"
 	"github.com/WillBeebe/nexum/v3/circuit"
 )
 

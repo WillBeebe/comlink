@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/WillBeebe/comlink/internal/admission"
+	"github.com/WillBeebe/comlink/admission"
+	"github.com/WillBeebe/comlink/handset"
 	"github.com/WillBeebe/comlink/internal/authority"
 	"github.com/WillBeebe/comlink/internal/exchange"
-	"github.com/WillBeebe/comlink/internal/handset"
-	"github.com/WillBeebe/comlink/internal/introduction"
 	"github.com/WillBeebe/comlink/internal/mothers"
+	"github.com/WillBeebe/comlink/introduction"
 	"github.com/WillBeebe/nexum/v3/circuit"
 )
 

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/WillBeebe/comlink/internal/delivery"
+	"github.com/WillBeebe/comlink/delivery"
 	"github.com/WillBeebe/nexum/v3/circuit"
 )
 

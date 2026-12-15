@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/WillBeebe/comlink/internal/admission"
+	"github.com/WillBeebe/comlink/admission"
 	"os"
 	"path/filepath"
 	"sync"

@@ -44,17 +44,32 @@ if [ -f "$ROOT/exchange/comlink_switch" ]; then
   cp -p "$ROOT/exchange/comlink_switch" "$SWITCH_BAK"
 fi
 
-echo "==> [1/8] Go formatting (cmd, internal, media, decisions)"
-unformatted="$(gofmt -l cmd internal media decisions)"
+echo "==> [1/8] Go formatting (public packages, cmd, internal, media, decisions)"
+unformatted="$(gofmt -l admission introduction delivery actioncard handset cmd internal media decisions)"
 if [ -n "$unformatted" ]; then
   echo "unformatted Go files:" >&2
   echo "$unformatted" >&2
   exit 1
 fi
 
-echo "==> [2/8] Go vet & client isolation check"
-GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go vet ./cmd/... ./internal/... ./media ./decisions
-leaked="$(GOWORK=off go list -deps ./cmd/comlink | grep -E '(modernc\.org/sqlite|/internal/(authority|exchange|cluster|ownership|hottls|mothers))' || true)"
+echo "==> [2/8] Go vet & package/client isolation checks"
+PUB_PKGS="./admission ./introduction ./delivery ./actioncard ./handset"
+GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go vet $PUB_PKGS ./cmd/... ./internal/... ./media ./decisions
+for pkg in ./admission ./introduction ./delivery ./actioncard; do
+  leaked="$(GOWORK=off go list -deps "$pkg" | grep -E '(github\.com/modelcontextprotocol/go-sdk|modernc\.org/sqlite|github\.com/WillBeebe/comlink/internal/)' || true)"
+  if [ -n "$leaked" ]; then
+    echo "$pkg isolation violated by:" >&2
+    echo "$leaked" >&2
+    exit 1
+  fi
+done
+leaked_handset="$(GOWORK=off go list -deps ./handset | grep -E '(modernc\.org/sqlite|github\.com/WillBeebe/comlink/internal/(authority|exchange|cluster|ownership|hottls|mothers|nexumtools|handsetmcp)|github\.com/WillBeebe/nexum/v3/session|github\.com/WillBeebe/nexum/v3/adapter)' || true)"
+if [ -n "$leaked_handset" ]; then
+  echo "./handset isolation violated by:" >&2
+  echo "$leaked_handset" >&2
+  exit 1
+fi
+leaked="$(GOWORK=off go list -deps ./cmd/comlink | grep -E '(modernc\.org/sqlite|github\.com/WillBeebe/comlink/internal/(authority|exchange|cluster|ownership|hottls|mothers))' || true)"
 if [ -n "$leaked" ]; then
   echo "cmd/comlink client isolation violated by:" >&2
   echo "$leaked" >&2
@@ -99,7 +114,7 @@ if [ "$QUICK" -eq 1 ]; then
   set +e
   COMLINK_INTEROP_PREV_BIN="$INTEROP_BIN" \
   COMLINK_INTEROP_ENABLE="${COMLINK_INTEROP_ENABLE:-0}" \
-  GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go test -race -count=1 -v -timeout=5m ./cmd/... ./internal/... ./media ./decisions > "$GO_LOG" 2>&1
+  GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go test -race -count=1 -v -timeout=5m $PUB_PKGS ./cmd/... ./internal/... ./media ./decisions > "$GO_LOG" 2>&1
   go_rc=$?
   set -e
 else
@@ -109,7 +124,7 @@ else
   COMLINK_INTEROP_PREV_BIN="$INTEROP_BIN" \
   COMLINK_INTEROP_ENABLE=0 \
   GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" \
-  go test -race -count=1 -v -timeout=10m ./cmd/... ./internal/... ./media ./decisions > "$GO_LOG" 2>&1
+  go test -race -count=1 -v -timeout=10m $PUB_PKGS ./cmd/... ./internal/... ./media ./decisions > "$GO_LOG" 2>&1
   go_rc=$?
   set -e
 fi
@@ -126,8 +141,27 @@ if [ "$go_rc" -ne 0 ]; then
 fi
 
 echo "==> [6/8] Go example suites"
-(cd "$ROOT/examples" && GOWORK=off go test -count=1 ./...)
-(cd "$ROOT/examples/go-agent" && GOWORK=off go test -count=1 ./...)
+(cd "$ROOT/examples" && GOWORK=off GOFLAGS="" go test -count=1 ./...)
+(
+  cd "$ROOT/examples/go-agent"
+  mkdir -p "$TMPBIN/go-agent-mod"
+  cp go.mod "$TMPBIN/go-agent-mod/go.mod"
+  [ -f go.sum ] && cp go.sum "$TMPBIN/go-agent-mod/go.sum" || true
+  if [ -f "$ROOT/go.sum" ]; then
+    cat "$ROOT/go.sum" >> "$TMPBIN/go-agent-mod/go.sum"
+  fi
+  GOWORK=off GOFLAGS="" go mod edit -modfile="$TMPBIN/go-agent-mod/go.mod" -replace="github.com/WillBeebe/comlink=$ROOT"
+  # Forward any nexum/v3 replace directive present in a caller-supplied -modfile.
+  root_modfile="$(printf '%s\n' ${GOFLAGS:-} | sed -n 's/^-modfile=//p' | tail -n 1 || true)"
+  if [ -n "$root_modfile" ] && [ -f "$root_modfile" ]; then
+    nexum_repl="$(GOWORK=off GOFLAGS="" go mod edit -json -modfile="$root_modfile" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next((r["New"]["Path"] for r in (d.get("Replace") or []) if r["Old"]["Path"]=="github.com/WillBeebe/nexum/v3"), ""))' || true)"
+    if [ -n "$nexum_repl" ]; then
+      GOWORK=off GOFLAGS="" go mod edit -modfile="$TMPBIN/go-agent-mod/go.mod" -replace="github.com/WillBeebe/nexum/v3=$nexum_repl"
+    fi
+  fi
+  GOWORK=off GOFLAGS="" go test -modfile="$TMPBIN/go-agent-mod/go.mod" -count=1 ./...
+  GOWORK=off GOFLAGS="" go vet -modfile="$TMPBIN/go-agent-mod/go.mod" ./...
+)
 
 echo "==> [7/8] Python adapter test suite"
 PYTHONPATH="$ROOT/python" python3 -m unittest discover -s "$ROOT/tests"

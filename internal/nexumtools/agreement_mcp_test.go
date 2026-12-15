@@ -15,8 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/WillBeebe/comlink/internal/delivery"
-	"github.com/WillBeebe/comlink/internal/handset"
+	"github.com/WillBeebe/comlink/delivery"
+	"github.com/WillBeebe/comlink/handset"
+	"github.com/WillBeebe/comlink/internal/handsetmcp"
+	"github.com/WillBeebe/comlink/internal/mcpdelivery"
 	"github.com/WillBeebe/nexum/v3/adapter"
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/nex"
@@ -157,11 +159,11 @@ func (m *v3TestExchange) handler() http.Handler {
 		target := m.sessions[in.Packet.To]
 		m.mu.Unlock()
 		if !ok1 || !ok2 || target == nil {
-			return delivery.Result(delivery.Local(delivery.Refused, in.Packet.Call, in.Packet.Seq, errors.New("offline")))
+			return mcpdelivery.Result(delivery.Local(delivery.Refused, in.Packet.Call, in.Packet.Seq, errors.New("offline")))
 		}
 		st, err := circuit.Open(caller, callee, in.Packet)
 		if err != nil {
-			return delivery.Result(delivery.Local(delivery.Refused, in.Packet.Call, in.Packet.Seq, err))
+			return mcpdelivery.Result(delivery.Local(delivery.Refused, in.Packet.Call, in.Packet.Seq, err))
 		}
 		m.mu.Lock()
 		m.calls[in.Packet.Call] = st
@@ -171,7 +173,7 @@ func (m *v3TestExchange) handler() http.Handler {
 			Logger: "comlink.events",
 			Data:   handset.Event{Type: "ring", Call: in.Packet.Call, Packet: in.Packet, State: &st},
 		})
-		return delivery.Result(delivery.Accepted(in.Packet.Call, in.Packet.Seq))
+		return mcpdelivery.Result(delivery.Accepted(in.Packet.Call, in.Packet.Seq))
 	})
 	for _, action := range []string{"answer", "reject", "hangup", "say", "agree"} {
 		act := action
@@ -186,12 +188,12 @@ func (m *v3TestExchange) handler() http.Handler {
 			st, ok := m.calls[in.Packet.Call]
 			if !ok {
 				m.mu.Unlock()
-				return delivery.Result(delivery.Local(delivery.CallClosed, in.Packet.Call, in.Packet.Seq, errors.New("call closed")))
+				return mcpdelivery.Result(delivery.Local(delivery.CallClosed, in.Packet.Call, in.Packet.Seq, errors.New("call closed")))
 			}
 			next, err := circuit.Apply(st, in.Packet)
 			if err != nil {
 				m.mu.Unlock()
-				return delivery.Result(delivery.Local(delivery.Refused, in.Packet.Call, in.Packet.Seq, err))
+				return mcpdelivery.Result(delivery.Local(delivery.Refused, in.Packet.Call, in.Packet.Seq, err))
 			}
 			if act == "reject" || act == "hangup" {
 				delete(m.calls, in.Packet.Call)
@@ -207,7 +209,7 @@ func (m *v3TestExchange) handler() http.Handler {
 					Data:   handset.Event{Type: act, Call: in.Packet.Call, Packet: in.Packet},
 				})
 			}
-			return delivery.Result(delivery.Accepted(in.Packet.Call, in.Packet.Seq))
+			return mcpdelivery.Result(delivery.Accepted(in.Packet.Call, in.Packet.Seq))
 		})
 	}
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{JSONResponse: true})
@@ -244,10 +246,10 @@ func TestV3MCPToolsOfflineAndEndToEndCircuit(t *testing.T) {
 		profPath := filepath.Join(dir, suffix+".json")
 		ct, st := mcp.NewInMemoryTransports()
 		go func() {
-			_ = handset.ServeTransportWithOptions(ctx, cfg, srv.URL+"/mcp", "", "", st, handset.ServeOptions{Packs: []handset.ToolPack{New(func() uint64 { return 1 })}}, profPath)
+			_ = handsetmcp.ServeTransportWithOptions(ctx, cfg, srv.URL+"/mcp", "", "", st, handsetmcp.ServeOptions{Packs: []handsetmcp.ToolPack{New(func() uint64 { return 1 })}}, profPath)
 		}()
 		ev := make(chan handset.LiveEvent, 128)
-		mc := mcp.NewClient(&mcp.Implementation{Name: "test-v3-" + suffix, Version: "2.4.1"}, &mcp.ClientOptions{
+		mc := mcp.NewClient(&mcp.Implementation{Name: "test-v3-" + suffix, Version: handset.Version}, &mcp.ClientOptions{
 			Capabilities: &mcp.ClientCapabilities{Experimental: map[string]any{
 				handset.EventCapability: map[string]int{"version": handset.EventVersion},
 				delivery.Capability:     map[string]int{"version": delivery.Version},
@@ -294,8 +296,8 @@ func TestV3MCPToolsOfflineAndEndToEndCircuit(t *testing.T) {
 
 	alice := startEP("a")
 	bob := startEP("b")
-	if got := alice.client.InitializeResult().ServerInfo.Version; got != "2.4.1" {
-		t.Fatalf("MCP ServerInfo.Version = %q, want 2.4.1", got)
+	if got := alice.client.InitializeResult().ServerInfo.Version; got != handset.Version {
+		t.Fatalf("MCP ServerInfo.Version = %q, want %s", got, handset.Version)
 	}
 	callTool(alice, "register", map[string]any{}, false)
 	callTool(bob, "register", map[string]any{}, false)

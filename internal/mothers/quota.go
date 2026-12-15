@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/WillBeebe/comlink/internal/admission"
+	"github.com/WillBeebe/comlink/admission"
 	"golang.org/x/sys/unix"
 	_ "modernc.org/sqlite"
 )

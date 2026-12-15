@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/WillBeebe/comlink/internal/admission"
+	"github.com/WillBeebe/comlink/admission"
 	"github.com/WillBeebe/comlink/internal/authority"
 	"github.com/WillBeebe/comlink/internal/ownership"
 	"github.com/WillBeebe/nexum/v3/circuit"

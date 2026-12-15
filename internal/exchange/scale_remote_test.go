@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/WillBeebe/comlink/internal/admission"
+	"github.com/WillBeebe/comlink/admission"
 	"github.com/WillBeebe/comlink/internal/authority"
 	"github.com/WillBeebe/comlink/internal/exchange"
 	"github.com/WillBeebe/nexum/v3/circuit"

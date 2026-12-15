@@ -3,7 +3,7 @@ package authority
 import (
 	"context"
 	"errors"
-	"github.com/WillBeebe/comlink/internal/admission"
+	"github.com/WillBeebe/comlink/admission"
 	"testing"
 	"time"
 

@@ -25,8 +25,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/WillBeebe/comlink/handset"
 	"github.com/WillBeebe/comlink/internal/exchange"
-	"github.com/WillBeebe/comlink/internal/handset"
+	"github.com/WillBeebe/comlink/internal/handsetmcp"
 	"github.com/WillBeebe/comlink/internal/nexumtools"
 
 	"github.com/WillBeebe/nexum/v3/circuit"
@@ -306,8 +307,8 @@ func main() {
 
 		cTrans, sTrans := mcp.NewInMemoryTransports()
 		go func(cfg handset.Config, prof string) {
-			_ = handset.ServeTransportWithOptions(sctx, cfg, gwHTTP.URL+"/mcp", exchangeToken, "", sTrans, handset.ServeOptions{
-				Packs: []handset.ToolPack{nexumtools.New(heightFn)},
+			_ = handsetmcp.ServeTransportWithOptions(sctx, cfg, gwHTTP.URL+"/mcp", exchangeToken, "", sTrans, handsetmcp.ServeOptions{
+				Packs: []handsetmcp.ToolPack{nexumtools.New(heightFn)},
 			}, prof)
 		}(s.cfg, s.profilePath)
 

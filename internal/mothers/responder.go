@@ -5,9 +5,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/WillBeebe/comlink/internal/admission"
-	"github.com/WillBeebe/comlink/internal/handset"
-	"github.com/WillBeebe/comlink/internal/introduction"
+	"github.com/WillBeebe/comlink/admission"
+	"github.com/WillBeebe/comlink/handset"
+	"github.com/WillBeebe/comlink/introduction"
 )
 
 const Hello = "Hello! It's nice to meet you."

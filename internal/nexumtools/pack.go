@@ -8,7 +8,8 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/WillBeebe/comlink/internal/handset"
+	"github.com/WillBeebe/comlink/handset"
+	"github.com/WillBeebe/comlink/internal/handsetmcp"
 	"github.com/WillBeebe/nexum/v3/nex"
 	"github.com/WillBeebe/nexum/v3/session"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -20,7 +21,7 @@ const AgreementWirePrefix = "comlink-agreement-v"
 
 var errPersistentProfileRequired = errors.New("persistent profile required for agreements")
 
-// Pack implements handset.ToolPack for the 19 Nexum agreement MCP tools.
+// Pack implements handsetmcp.ToolPack for the 19 Nexum agreement MCP tools.
 // Construct a distinct Pack for each handset MCP server instance.
 type Pack struct {
 	heightFn func() uint64
@@ -29,7 +30,7 @@ type Pack struct {
 	sess *session.Session
 }
 
-var _ handset.ToolPack = (*Pack)(nil)
+var _ handsetmcp.ToolPack = (*Pack)(nil)
 
 // New returns a Pack that opens an agreement session beside the handset's
 // profile on first connect, optionally applying heightFn for v2 agreements.

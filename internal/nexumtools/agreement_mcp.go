@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/WillBeebe/comlink/internal/delivery"
-	"github.com/WillBeebe/comlink/internal/handset"
+	"github.com/WillBeebe/comlink/delivery"
+	"github.com/WillBeebe/comlink/handset"
 
 	"github.com/WillBeebe/nexum/v3/adapter"
 	"github.com/WillBeebe/nexum/v3/nex"
@@ -194,7 +194,7 @@ func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), g
 		}
 		return nil, out, nil
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "agreement_reconcile", Description: "Resend the original signed Nexum bytes after unknown, crash, or for a third-party witness joining an session. Does not call Prepare and does not replay say. Peer delivery requires an answered call. Omit request to reconcile both unresolved local items and un-converged remote peer envelopes."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
+	mcp.AddTool(server, &mcp.Tool{Name: "agreement_reconcile", Description: "Resend the original signed Nexum bytes after unknown, crash, or for a third-party witness joining an agreement. Does not call Prepare and does not replay say. Peer delivery requires an answered call. Omit request to reconcile both unresolved local items and un-converged remote peer envelopes."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
 		Call    string `json:"call,omitempty"`
 		Request string `json:"request,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {

@@ -14,12 +14,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/WillBeebe/comlink/internal/admission"
-	"github.com/WillBeebe/comlink/internal/handset"
+	"github.com/WillBeebe/comlink/admission"
+	"github.com/WillBeebe/comlink/handset"
+	"github.com/WillBeebe/comlink/internal/handsetmcp"
 	"github.com/WillBeebe/comlink/internal/nexumtools"
 )
 
-var version = "1.0.0"
+var version = "1.3.0"
 
 const endpointDefault = "https://api.comlink.fyi/mcp"
 const rootsJSON = "{\"xqkio6o9\":\"rlSTpfAC2sR2AJLINTwTVchXuG+fynoIGPR/CvyAWBM=\"}\n"
@@ -30,12 +31,13 @@ func main() {
 		os.Exit(1)
 	}
 }
-func defaultMCPServeOptions(maxCalls int, local *handset.LocalConfig, height func() uint64, auth handset.TransportAuth) handset.ServeOptions {
-	return handset.ServeOptions{
+func defaultMCPServeOptions(maxCalls int, local *handset.LocalConfig, height func() uint64, auth handset.TransportAuth) handsetmcp.ServeOptions {
+	return handsetmcp.ServeOptions{
+		Version:  version,
 		MaxCalls: maxCalls,
 		Local:    local,
 		Auth:     auth,
-		Packs:    []handset.ToolPack{nexumtools.New(height)},
+		Packs:    []handsetmcp.ToolPack{nexumtools.New(height)},
 	}
 }
 
@@ -201,7 +203,7 @@ func run(args []string) error {
 		if *unixHeight {
 			height = func() uint64 { return uint64(time.Now().Unix()) }
 		}
-		return handset.ServePairedWithOptions(ctx, *file, *roots, *endpoint, *ca, defaultMCPServeOptions(*maxCalls, local, height, auth))
+		return handsetmcp.ServePairedWithOptions(ctx, *file, *roots, *endpoint, *ca, defaultMCPServeOptions(*maxCalls, local, height, auth))
 	}
 	if err := auth.Validate(); err != nil {
 		return err

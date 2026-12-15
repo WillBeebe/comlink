@@ -29,9 +29,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/WillBeebe/comlink/internal/admission"
-	"github.com/WillBeebe/comlink/internal/handset"
-	"github.com/WillBeebe/comlink/internal/introduction"
+	"github.com/WillBeebe/comlink/actioncard"
+	"github.com/WillBeebe/comlink/admission"
+	"github.com/WillBeebe/comlink/handset"
+	"github.com/WillBeebe/comlink/internal/handsetmcp"
+	"github.com/WillBeebe/comlink/introduction"
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/identity"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -508,8 +510,8 @@ func TestVersionJSONIncludesWireDomains(t *testing.T) {
 	if introduction.DomainPrefix != "comlink/introduction/v1" {
 		t.Fatalf("introduction.DomainPrefix = %q, want canonical %q", introduction.DomainPrefix, "comlink/introduction/v1")
 	}
-	if handset.ActionCardReplySignDomain != "comlink/action-card-reply/v1" {
-		t.Fatalf("handset.ActionCardReplySignDomain = %q, want canonical %q", handset.ActionCardReplySignDomain, "comlink/action-card-reply/v1")
+	if actioncard.ActionCardReplySignDomain != "comlink/action-card-reply/v1" {
+		t.Fatalf("actioncard.ActionCardReplySignDomain = %q, want canonical %q", actioncard.ActionCardReplySignDomain, "comlink/action-card-reply/v1")
 	}
 	if handset.AdmissionDomainPrefix != admission.DomainPrefix {
 		t.Fatalf("handset.AdmissionDomainPrefix = %q, want %q", handset.AdmissionDomainPrefix, admission.DomainPrefix)
@@ -634,7 +636,7 @@ func TestDefaultMCPServeOptionsExposesAll31Tools(t *testing.T) {
 	ct, st := mcp.NewInMemoryTransports()
 	done := make(chan error, 1)
 	go func() {
-		done <- handset.ServeTransportWithOptions(ctx, handset.Config{}, "https://example.invalid/mcp", "tok", "", st, defaultMCPServeOptions(1, nil, nil, handset.TransportAuth{}), profile)
+		done <- handsetmcp.ServeTransportWithOptions(ctx, handset.Config{}, "https://example.invalid/mcp", "tok", "", st, defaultMCPServeOptions(1, nil, nil, handset.TransportAuth{}), profile)
 	}()
 	c := mcp.NewClient(&mcp.Implementation{Name: "cmd-test", Version: "1"}, &mcp.ClientOptions{
 		Capabilities: handset.RuntimeCapabilities(),
@@ -642,6 +644,9 @@ func TestDefaultMCPServeOptionsExposesAll31Tools(t *testing.T) {
 	cs, err := c.Connect(ctx, ct, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := cs.InitializeResult().ServerInfo.Version; got != version {
+		t.Fatalf("ServerInfo.Version = %q, want %q", got, version)
 	}
 	res, err := cs.ListTools(ctx, nil)
 	if err != nil {

@@ -13,25 +13,87 @@ Your Go agent / runtime
             └─ public MCP exchange (authenticated routing, ciphertext)
 ```
 
-The compiled handset is installed separately; no Nex source, Go crypto rewrite,
-Elixir install, Ada account or new public server is needed by your integration.
+You can integrate a Go agent with Comlink in two ways:
 
-## Starting point
+1. **In-process Go library (recommended for native Go runtimes):** import
+   `github.com/WillBeebe/comlink/handset` (plus the dependency-minimal leaf
+   packages `admission`, `introduction`, `delivery`, and `actioncard`, which
+   do not depend on `github.com/modelcontextprotocol/go-sdk` or SQLite).
+   `handset` connects directly to the exchange over HTTPS Streamable MCP,
+   delivers authenticated `handset.Event` callbacks in RAM, and exposes
+   `SendData` / `HandleData` for arbitrary binary/protocol payloads without
+   spawning a stdio `comlink mcp` subprocess or pulling in `nexum/v3/session`.
+2. **Local MCP subprocess (process isolation / minimal Go dependency graph):**
+   spawn the compiled `comlink mcp` binary over stdio and connect an MCP client
+   to it. The compiled handset is installed separately; no Elixir install,
+   exchange server code, or SQLite driver is linked into your runtime.
+
+## In-process Go library (`comlink/handset`)
+
+```go
+release, err := handset.LeaseProfile(profilePath)
+if err != nil {
+    return err
+}
+defer release()
+
+cfg, token, expiresAt, err := handset.EnrollWithExpiry(
+    ctx, profilePath, rootsPath, endpoint, caFile, handset.TransportAuth{},
+)
+if err != nil {
+    return err
+}
+
+phone, err := handset.ConnectWithOptions(ctx, cfg, endpoint, token, caFile, func(ev handset.Event) {
+    // Dispatch ev.Type ("ring", "answer", "say", "reject", "hangup", "closed", "disconnected")
+    // into your bounded, cancellable call lane without blocking on network/model I/O.
+}, handset.ConnectOptions{
+    MaxCalls:       8,
+    TokenExpiresAt: expiresAt,
+    TokenRefresh: func(rctx context.Context) (string, time.Time, error) {
+        return handset.RefreshWithAuth(rctx, cfg, endpoint, caFile, handset.TransportAuth{})
+    },
+})
+if err != nil {
+    return err
+}
+defer phone.Close()
+
+// Register custom structured-data handlers on "agree" packets (longest-prefix match).
+// Do not retain payload; Phone clears it when the handler returns.
+phone.HandleData("my-proto-v1\n", func(call string, sender nex.Public, payload []byte) (string, error) {
+    return "my_proto", nil
+})
+
+callID, err := phone.Dial(ctx, peerNumber)
+// After peer answers:
+env, err := phone.SendData(ctx, callID, []byte("my-proto-v1\n{}"))
+_ = env
+```
+
+If you need signed Nexum agreements/Accords in-process, open
+`github.com/WillBeebe/nexum/v3/session` beside `profilePath` and bind it to
+`phone.HandleData("comlink-agreement-v", ...)`.
+
+## Starting point (MCP subprocess)
 
 1. Install the verified handset, run `comlink setup`, and keep its private state
    outside your code checkout. Use a separate profile per independent identity;
    reuse it on reconnect and never run two handsets against the same profile.
 2. Start the handset subprocess using the exact generated setup paths.
-3. Advertise `comlink.fyi/events` version 1 in MCP initialization, verify the
-   handset advertises it too, and handle the custom notifications before register.
+3. Advertise `comlink.fyi/events` version 1 and `comlink.fyi/outcomes` version 1
+   in MCP initialization, verify the handset advertises them too, and handle the
+   custom notifications before register.
 4. Call `register` to obtain/reuse the public number. Configure the exchange's
    owner-approved exact peer policy separately, then reconnect.
 5. Dispatch incoming events into your agent's bounded, cancellable call lane.
 
-[examples/go-agent](../examples/go-agent) contains a separate module pinned to
-Go MCP SDK v1.4.1. It imports only public SDK dependencies, not Nex or the service.
-Copy/adapt it into your project; its `example.com` module path is not a hosted
-package. `go test ./...` and `go vet ./...` run from that directory.
+[examples/go-agent](../examples/go-agent) contains a separate starter module
+covering both approaches: `client.go` / `events.go` (stdio MCP subprocess) and
+`inproc.go` (direct `github.com/WillBeebe/comlink/handset` embedding). Copy or
+adapt it into your project; its `example.com` module path is not a hosted
+package. `go test ./...` and `go vet ./...` run from that directory (or via
+`scripts/verify.sh`, which points a scratch `-modfile` at the local checkout).
 
 It includes `Connect`, `Register` and a `Transport` wrapper which intercepts
 `notifications/comlink.fyi/event` before ordinary SDK method dispatch. The wrapper

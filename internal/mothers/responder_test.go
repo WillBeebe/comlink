@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/WillBeebe/comlink/internal/admission"
-	"github.com/WillBeebe/comlink/internal/handset"
+	"github.com/WillBeebe/comlink/admission"
+	"github.com/WillBeebe/comlink/handset"
 )
 
 type action struct{ call, kind, text string }

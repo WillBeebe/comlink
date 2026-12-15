@@ -15,8 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WillBeebe/comlink/handset"
 	"github.com/WillBeebe/comlink/internal/exchange"
-	"github.com/WillBeebe/comlink/internal/handset"
+	"github.com/WillBeebe/comlink/internal/handsetmcp"
 	"github.com/WillBeebe/comlink/internal/nexumtools"
 
 	"github.com/WillBeebe/nexum/v3/circuit"
@@ -126,8 +127,8 @@ func TestRealV2TermsWitnessAndPeerConvergence(t *testing.T) {
 
 		clientTrans, serverTrans := mcp.NewInMemoryTransports()
 		go func() {
-			_ = handset.ServeTransportWithOptions(ctx, cfg, srv.URL+"/mcp", token, "", serverTrans, handset.ServeOptions{
-				Packs: []handset.ToolPack{nexumtools.New(trustedHeight.Load)},
+			_ = handsetmcp.ServeTransportWithOptions(ctx, cfg, srv.URL+"/mcp", token, "", serverTrans, handsetmcp.ServeOptions{
+				Packs: []handsetmcp.ToolPack{nexumtools.New(trustedHeight.Load)},
 			}, profPath)
 		}()
 

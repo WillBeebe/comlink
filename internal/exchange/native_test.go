@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WillBeebe/comlink/handset"
 	"github.com/WillBeebe/comlink/internal/authority"
 	"github.com/WillBeebe/comlink/internal/exchange"
-	"github.com/WillBeebe/comlink/internal/handset"
 	"github.com/WillBeebe/nexum/v3/circuit"
 )
 
