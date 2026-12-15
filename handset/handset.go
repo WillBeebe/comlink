@@ -32,7 +32,7 @@ import (
 // Version is the default Comlink handset implementation version reported in
 // MCP server handshakes unless overridden via handsetmcp.ServeOptions.Version
 // (which cmd/comlink sets from its -ldflags-injected main.version).
-var Version = "1.3.0"
+var Version = "1.4.0"
 
 const (
 	DefaultMaxCalls          = 1

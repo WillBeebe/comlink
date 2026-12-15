@@ -1,10 +1,10 @@
 [
   {
     "module": "github.com/WillBeebe/nexum/v3",
-    "version": "v3.4.1-0.20261215044037-26c1217aab15",
+    "version": "v3.5.0",
     "notices": [
-      "third_party/github.com/WillBeebe/nexum/v3@v3.4.1-0.20261215044037-26c1217aab15/LICENSE",
-      "third_party/github.com/WillBeebe/nexum/v3@v3.4.1-0.20261215044037-26c1217aab15/NOTICE"
+      "third_party/github.com/WillBeebe/nexum/v3@v3.5.0/LICENSE",
+      "third_party/github.com/WillBeebe/nexum/v3@v3.5.0/NOTICE"
     ]
   },
   {
