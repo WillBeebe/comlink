@@ -255,6 +255,7 @@ func TestMCPRegisterStructuredErrorAndReconnectAfterDrop(t *testing.T) {
 		h.ServeHTTP(w, r)
 	}))
 	defer httpSrv.Close()
+	defer httpSrv.CloseClientConnections()
 
 	ct, st := mcp.NewInMemoryTransports()
 	go func() {
@@ -294,6 +295,12 @@ func TestMCPRegisterStructuredErrorAndReconnectAfterDrop(t *testing.T) {
 	he = HandsetError{}
 	if err := json.Unmarshal(rawSC, &he); err != nil || he.Code != CodeLiveHandsetConflict || !he.Retryable || !strings.Contains(firstToolText(res), "already registered") {
 		t.Fatalf("unexpected conflict error: text=%q sc=%s", firstToolText(res), rawSC)
+	}
+	// A failed register handshake must not emit a spurious disconnected event.
+	select {
+	case ev := <-events:
+		t.Fatalf("unexpected event after failed register handshake: %+v", ev)
+	case <-time.After(150 * time.Millisecond):
 	}
 
 	// 3. Initial SSE blip reconnects and register succeeds cleanly.

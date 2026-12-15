@@ -191,7 +191,16 @@ func ConnectWithOptions(ctx context.Context, cfg Config, endpoint, token, ca str
 	if e != nil || public.ID() != cfg.Credential.Owner.ID() || cfg.Credential.Admitted(cfg.Roots) != nil {
 		return nil, newHandsetError(CodeInvalidConfig, false, 0, "config", "invalid endpoint identity or credential", e)
 	}
-	p := &Phone{Config: cfg, maxCalls: maxCalls, calls: map[string]*liveCall{}, notify: notify, done: make(chan struct{})}
+	var registered atomic.Bool
+	wrappedNotify := notify
+	if notify != nil {
+		wrappedNotify = func(ev Event) {
+			if registered.Load() {
+				notify(ev)
+			}
+		}
+	}
+	p := &Phone{Config: cfg, maxCalls: maxCalls, calls: map[string]*liveCall{}, notify: wrappedNotify, done: make(chan struct{})}
 	if cfg.Local != nil {
 		if e = p.prepareLocal(*cfg.Local); e != nil {
 			return nil, e
@@ -202,6 +211,7 @@ func ConnectWithOptions(ctx context.Context, cfg Config, endpoint, token, ca str
 			}
 		}()
 		if cfg.Local.Only {
+			registered.Store(true)
 			p.startLocal()
 			return p, nil
 		}
@@ -281,6 +291,7 @@ func ConnectWithOptions(ctx context.Context, cfg Config, endpoint, token, ca str
 		p.Close()
 		return nil, classifyRegisterRPCError(st, e)
 	}
+	registered.Store(true)
 	if p.local != nil {
 		p.startLocal()
 	}
