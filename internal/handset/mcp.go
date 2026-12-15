@@ -3,72 +3,120 @@ package handset
 import (
 	"context"
 	"errors"
-	"github.com/WillBeebe/comlink/internal/agreement"
-	"github.com/WillBeebe/comlink/internal/delivery"
-	"github.com/WillBeebe/comlink/internal/introduction"
 	"io"
 	"log/slog"
 	"os"
 	"sync"
 	"time"
 
+	"github.com/WillBeebe/comlink/internal/delivery"
+	"github.com/WillBeebe/comlink/internal/introduction"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// ToolPack extends a handset MCP server with optional domain-specific tools and
+// lifecycle hooks without coupling package handset to the pack's dependencies.
+type ToolPack interface {
+	// RegisterTools registers MCP tools on server before serving starts.
+	// get returns the currently connected Phone or an error if unregistered.
+	RegisterTools(server *mcp.Server, get func() (*Phone, error))
+	// OnConnect runs after a Phone registers with the exchange (including on
+	// reconnect) so the pack can open per-profile state and attach HandleData
+	// callbacks before register returns. It runs serialized with server shutdown
+	// and must use the supplied phone rather than calling get.
+	OnConnect(ctx context.Context, phone *Phone, cfg Config, profile string) error
+	// OnClose runs when the MCP server exits, after closing any active Phone.
+	OnClose() error
+}
+
+// ServeOptions configures optional handset MCP server behavior.
+type ServeOptions struct {
+	MaxCalls int
+	Auth     TransportAuth
+	Local    *LocalConfig
+	Packs    []ToolPack
+}
+
 // Serve exposes text tools only over local stdio. The network carries ciphertext.
 func Serve(ctx context.Context, cfg Config, endpoint, token, ca string, profile ...string) error {
-	return ServeWithHeight(ctx, cfg, endpoint, token, ca, nil, profile...)
+	return ServeWithOptions(ctx, cfg, endpoint, token, ca, ServeOptions{}, profile...)
 }
 
 // ServeWithMaxCalls exposes text tools over local stdio with opt-in multi-call capacity (1..128).
 func ServeWithMaxCalls(ctx context.Context, cfg Config, endpoint, token, ca string, maxCalls int, profile ...string) error {
-	return serveProviderWithOptions(ctx, func(context.Context) (Config, string, error) { return cfg, token, nil }, endpoint, ca, &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout}, nil, maxCalls, profile...)
+	return ServeWithOptions(ctx, cfg, endpoint, token, ca, ServeOptions{MaxCalls: maxCalls}, profile...)
 }
 
-// ServeWithHeight wires an authoritative host-supplied read-only height source for ProtocolVersionV2 agreements.
-func ServeWithHeight(ctx context.Context, cfg Config, endpoint, token, ca string, heightFn func() uint64, profile ...string) error {
+// ServeWithOptions exposes handset MCP tools over local stdio configured by opts.
+func ServeWithOptions(ctx context.Context, cfg Config, endpoint, token, ca string, opts ServeOptions, profile ...string) error {
 	// This dedicated handset process owns both pipe ends. The SDK's default
 	// StdioTransport does not close stdout, which can strand a blocked event.
-	return serveProviderWithHeight(ctx, func(context.Context) (Config, string, error) { return cfg, token, nil }, endpoint, ca, &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout}, heightFn, profile...)
+	return serveProviderWithServeOptions(ctx, func(context.Context) (Config, string, time.Time, error) {
+		return cfg, token, time.Time{}, nil
+	}, nil, endpoint, ca, &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout}, opts, profile...)
 }
 
-// ServeTransportWithHeight runs an isolated handset MCP server over base with an optional trusted height source.
-func ServeTransportWithHeight(ctx context.Context, cfg Config, endpoint, token, ca string, base mcp.Transport, heightFn func() uint64, profile ...string) error {
-	return serveProviderWithHeight(ctx, func(context.Context) (Config, string, error) { return cfg, token, nil }, endpoint, ca, base, heightFn, profile...)
+// ServeWithHeight is retained for compatibility; pass nexumtools.New(heightFn)
+// in ServeOptions.Packs via ServeWithOptions to enable agreement tools.
+func ServeWithHeight(ctx context.Context, cfg Config, endpoint, token, ca string, _ func() uint64, profile ...string) error {
+	return ServeWithOptions(ctx, cfg, endpoint, token, ca, ServeOptions{}, profile...)
+}
+
+// ServeTransportWithOptions runs an isolated handset MCP server over base configured by opts.
+func ServeTransportWithOptions(ctx context.Context, cfg Config, endpoint, token, ca string, base mcp.Transport, opts ServeOptions, profile ...string) error {
+	return serveProviderWithServeOptions(ctx, func(context.Context) (Config, string, time.Time, error) {
+		return cfg, token, time.Time{}, nil
+	}, nil, endpoint, ca, base, opts, profile...)
+}
+
+// ServeTransportWithHeight is retained for compatibility; pass nexumtools.New(heightFn)
+// in ServeOptions.Packs via ServeTransportWithOptions to enable agreement tools.
+func ServeTransportWithHeight(ctx context.Context, cfg Config, endpoint, token, ca string, base mcp.Transport, _ func() uint64, profile ...string) error {
+	return ServeTransportWithOptions(ctx, cfg, endpoint, token, ca, base, ServeOptions{}, profile...)
 }
 
 func serveTransport(ctx context.Context, cfg Config, endpoint, token, ca string, base mcp.Transport) error {
-	return serveProviderWithHeight(ctx, func(context.Context) (Config, string, error) { return cfg, token, nil }, endpoint, ca, base, nil)
+	return ServeTransportWithOptions(ctx, cfg, endpoint, token, ca, base, ServeOptions{})
 }
 func serveProvider(ctx context.Context, provider func(context.Context) (Config, string, error), endpoint, ca string, base mcp.Transport, profile ...string) error {
-	return serveProviderWithHeight(ctx, provider, endpoint, ca, base, nil, profile...)
+	return serveProviderWithOptions(ctx, provider, endpoint, ca, base, nil, DefaultMaxCalls, profile...)
 }
-func serveProviderWithHeight(ctx context.Context, provider func(context.Context) (Config, string, error), endpoint, ca string, base mcp.Transport, heightFn func() uint64, profile ...string) error {
-	return serveProviderWithOptions(ctx, provider, endpoint, ca, base, heightFn, DefaultMaxCalls, profile...)
+func serveProviderWithHeight(ctx context.Context, provider func(context.Context) (Config, string, error), endpoint, ca string, base mcp.Transport, _ func() uint64, profile ...string) error {
+	return serveProviderWithOptions(ctx, provider, endpoint, ca, base, nil, DefaultMaxCalls, profile...)
 }
-func serveProviderWithOptions(ctx context.Context, provider func(context.Context) (Config, string, error), endpoint, ca string, base mcp.Transport, heightFn func() uint64, defaultMaxCalls int, profile ...string) error {
+func serveProviderWithOptions(ctx context.Context, provider func(context.Context) (Config, string, error), endpoint, ca string, base mcp.Transport, _ func() uint64, defaultMaxCalls int, profile ...string) error {
 	return serveProviderWithRefresh(ctx, func(ctx context.Context) (Config, string, time.Time, error) {
 		cfg, tok, err := provider(ctx)
 		return cfg, tok, time.Time{}, err
-	}, nil, endpoint, ca, base, heightFn, defaultMaxCalls, profile...)
+	}, nil, endpoint, ca, base, nil, defaultMaxCalls, profile...)
 }
-func serveProviderWithRefresh(ctx context.Context, provider func(context.Context) (Config, string, time.Time, error), refresher func(context.Context, Config) (string, time.Time, error), endpoint, ca string, base mcp.Transport, heightFn func() uint64, defaultMaxCalls int, profile ...string) error {
-	return serveProviderWithRefreshAndAuth(ctx, provider, refresher, endpoint, ca, base, heightFn, defaultMaxCalls, TransportAuth{}, profile...)
+func serveProviderWithRefresh(ctx context.Context, provider func(context.Context) (Config, string, time.Time, error), refresher func(context.Context, Config) (string, time.Time, error), endpoint, ca string, base mcp.Transport, _ func() uint64, defaultMaxCalls int, profile ...string) error {
+	return serveProviderWithServeOptions(ctx, provider, refresher, endpoint, ca, base, ServeOptions{MaxCalls: defaultMaxCalls}, profile...)
 }
 
-func serveProviderWithRefreshAndAuth(ctx context.Context, provider func(context.Context) (Config, string, time.Time, error), refresher func(context.Context, Config) (string, time.Time, error), endpoint, ca string, base mcp.Transport, heightFn func() uint64, defaultMaxCalls int, auth TransportAuth, profile ...string) error {
+func serveProviderWithRefreshAndAuth(ctx context.Context, provider func(context.Context) (Config, string, time.Time, error), refresher func(context.Context, Config) (string, time.Time, error), endpoint, ca string, base mcp.Transport, _ func() uint64, defaultMaxCalls int, auth TransportAuth, profile ...string) error {
+	return serveProviderWithServeOptions(ctx, provider, refresher, endpoint, ca, base, ServeOptions{MaxCalls: defaultMaxCalls, Auth: auth}, profile...)
+}
+
+func serveProviderWithServeOptions(ctx context.Context, provider func(context.Context) (Config, string, time.Time, error), refresher func(context.Context, Config) (string, time.Time, error), endpoint, ca string, base mcp.Transport, opts ServeOptions, profile ...string) error {
+	defaultMaxCalls := opts.MaxCalls
 	if defaultMaxCalls <= 0 {
 		defaultMaxCalls = DefaultMaxCalls
 	}
 	if defaultMaxCalls > MaxCallsLimit {
 		defaultMaxCalls = MaxCallsLimit
 	}
+	auth := opts.Auth
+	packs := append([]ToolPack(nil), opts.Packs...)
+	profilePath := ""
+	if len(profile) > 0 {
+		profilePath = profile[0]
+	}
 	var cfg Config
 	var desiredIntroduction *introduction.Profile
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var phone *Phone
-	var agreements *agreement.Session
 	var mu sync.Mutex
 	var regMu sync.Mutex
 	serverCtx := ctx
@@ -197,19 +245,15 @@ func serveProviderWithRefreshAndAuth(ctx context.Context, provider func(context.
 				newPhone.Close()
 				return toolError(classifyHTTPOrNet(0, serverCtx.Err(), "register", ""))
 			}
-			if len(profile) > 0 && profile[0] != "" {
-				if agreements == nil {
-					agreements, e = agreement.Open(profile[0], nextCfg.Identity, nextCfg.Credential.Number)
-					if e != nil {
-						mu.Unlock()
-						newPhone.Close()
-						return toolError(newHandsetError(CodeInvalidConfig, false, 0, "register", "", e))
-					}
-					if heightFn != nil {
-						agreements.SetHeight(heightFn)
-					}
+			for _, pack := range packs {
+				if pack == nil {
+					continue
 				}
-				newPhone.AttachAgreements(agreements)
+				if e = pack.OnConnect(ctx, newPhone, nextCfg, profilePath); e != nil {
+					mu.Unlock()
+					newPhone.Close()
+					return toolError(newHandsetError(CodeInvalidConfig, false, 0, "register", "", e))
+				}
 			}
 			cfg = nextCfg
 			desiredIntroduction = nextIntro
@@ -297,7 +341,11 @@ func serveProviderWithRefreshAndAuth(ctx context.Context, provider func(context.
 			return delivery.Result(env)
 		})
 	}
-	addAgreementTools(server, get)
+	for _, pack := range packs {
+		if pack != nil {
+			pack.RegisterTools(server, get)
+		}
+	}
 	mcp.AddTool(server, &mcp.Tool{Name: "say", Description: "Encrypt text locally and send on an answered circuit. Use for task proposals, explicit acceptance, evidence and review. switch_accepted is exchange acceptance, not peer consumption or completed work. After unknown, register again; do not resend say. Do not replay agreement envelopes; use agreement_reconcile. The remote switch never receives plaintext."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
 		Call string `json:"call"`
 		Text string `json:"text"`
@@ -346,6 +394,11 @@ func serveProviderWithRefreshAndAuth(ctx context.Context, provider func(context.
 			current.Close()
 		}
 		<-eventDone
+		for _, pack := range packs {
+			if pack != nil {
+				_ = pack.OnClose()
+			}
+		}
 		for {
 			select {
 			case <-events:

@@ -135,7 +135,7 @@ func TestLocalHybridRouting(t *testing.T) {
 	a.Local.Only = false
 	b.Local.Only = false
 	c.Local = nil
-	server := newV3TestExchange(a.Roots)
+	server := newMockExchange(a.Roots)
 	api := httptest.NewServer(server.handler())
 	t.Cleanup(api.Close)
 	start := func(cfg Config) *Phone {

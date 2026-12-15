@@ -1,4 +1,4 @@
-package handset
+package nexumtools
 
 import (
 	"context"
@@ -17,6 +17,7 @@ import (
 
 	"github.com/WillBeebe/comlink/internal/agreement"
 	"github.com/WillBeebe/comlink/internal/delivery"
+	"github.com/WillBeebe/comlink/internal/handset"
 	"github.com/WillBeebe/nexum/v3/adapter"
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/nex"
@@ -51,7 +52,7 @@ func TestAgreementErrorResultPreservesDiagnostic(t *testing.T) {
 
 type v3TestTransport struct {
 	mcp.Transport
-	events chan LiveEvent
+	events chan handset.LiveEvent
 }
 
 func (t v3TestTransport) Connect(ctx context.Context) (mcp.Connection, error) {
@@ -64,7 +65,7 @@ func (t v3TestTransport) Connect(ctx context.Context) (mcp.Connection, error) {
 
 type v3TestConn struct {
 	mcp.Connection
-	events chan LiveEvent
+	events chan handset.LiveEvent
 	seq    uint64
 }
 
@@ -75,11 +76,11 @@ func (c *v3TestConn) Read(ctx context.Context) (jsonrpc.Message, error) {
 			return nil, err
 		}
 		r, ok := msg.(*jsonrpc.Request)
-		if !ok || r.Method != EventNotification {
+		if !ok || r.Method != handset.EventNotification {
 			return msg, nil
 		}
-		var event LiveEvent
-		if r.ID.IsValid() || json.Unmarshal(r.Params, &event) != nil || event.Version != EventVersion || event.Seq != c.seq+1 {
+		var event handset.LiveEvent
+		if r.ID.IsValid() || json.Unmarshal(r.Params, &event) != nil || event.Version != handset.EventVersion || event.Seq != c.seq+1 {
 			return nil, errors.New("invalid or unordered live event")
 		}
 		c.seq = event.Seq
@@ -168,7 +169,7 @@ func (m *v3TestExchange) handler() http.Handler {
 		_ = target.Log(ctx, &mcp.LoggingMessageParams{
 			Level:  "info",
 			Logger: "comlink.events",
-			Data:   Event{Type: "ring", Call: in.Packet.Call, Packet: in.Packet, State: &st},
+			Data:   handset.Event{Type: "ring", Call: in.Packet.Call, Packet: in.Packet, State: &st},
 		})
 		return delivery.Result(delivery.Accepted(in.Packet.Call, in.Packet.Seq))
 	})
@@ -203,7 +204,7 @@ func (m *v3TestExchange) handler() http.Handler {
 				_ = target.Log(ctx, &mcp.LoggingMessageParams{
 					Level:  "info",
 					Logger: "comlink.events",
-					Data:   Event{Type: act, Call: in.Packet.Call, Packet: in.Packet},
+					Data:   handset.Event{Type: act, Call: in.Packet.Call, Packet: in.Packet},
 				})
 			}
 			return delivery.Result(delivery.Accepted(in.Packet.Call, in.Packet.Seq))
@@ -232,24 +233,24 @@ func TestV3MCPToolsOfflineAndEndToEndCircuit(t *testing.T) {
 		pub    nex.Public
 		num    string
 		client *mcp.ClientSession
-		events chan LiveEvent
+		events chan handset.LiveEvent
 	}
 	startEP := func(suffix string) ep {
 		id, _ := circuit.NewIdentity()
 		pub, _ := id.Public()
 		num := "mother00" + strings.Repeat(suffix, 120)
 		cred, _ := circuit.Mint(mother, num, pub)
-		cfg := Config{Identity: id, Credential: cred, Roots: roots}
+		cfg := handset.Config{Identity: id, Credential: cred, Roots: roots}
 		profPath := filepath.Join(dir, suffix+".json")
 		ct, st := mcp.NewInMemoryTransports()
 		go func() {
-			_ = ServeTransportWithHeight(ctx, cfg, srv.URL+"/mcp", "", "", st, func() uint64 { return 1 }, profPath)
+			_ = handset.ServeTransportWithOptions(ctx, cfg, srv.URL+"/mcp", "", "", st, handset.ServeOptions{Packs: []handset.ToolPack{New(func() uint64 { return 1 })}}, profPath)
 		}()
-		ev := make(chan LiveEvent, 128)
+		ev := make(chan handset.LiveEvent, 128)
 		mc := mcp.NewClient(&mcp.Implementation{Name: "test-v3-" + suffix, Version: "2.4.1"}, &mcp.ClientOptions{
 			Capabilities: &mcp.ClientCapabilities{Experimental: map[string]any{
-				EventCapability:     map[string]int{"version": EventVersion},
-				delivery.Capability: map[string]int{"version": delivery.Version},
+				handset.EventCapability: map[string]int{"version": handset.EventVersion},
+				delivery.Capability:     map[string]int{"version": delivery.Version},
 			}},
 		})
 		sess, err := mc.Connect(ctx, v3TestTransport{Transport: ct, events: ev}, nil)
@@ -274,7 +275,7 @@ func TestV3MCPToolsOfflineAndEndToEndCircuit(t *testing.T) {
 		raw, _ := json.Marshal(res.StructuredContent)
 		return raw
 	}
-	waitEvent := func(e ep, kind string) LiveEvent {
+	waitEvent := func(e ep, kind string) handset.LiveEvent {
 		t.Helper()
 		timer := time.NewTimer(60 * time.Second)
 		defer timer.Stop()
@@ -286,7 +287,7 @@ func TestV3MCPToolsOfflineAndEndToEndCircuit(t *testing.T) {
 				}
 			case <-timer.C:
 				t.Fatalf("timeout waiting for %s event", kind)
-				return LiveEvent{}
+				return handset.LiveEvent{}
 			}
 		}
 	}

@@ -623,3 +623,34 @@ func TestDoctorJSONWireDomainsAndProxyAuthBooleans(t *testing.T) {
 		}
 	})
 }
+
+func TestDefaultMCPServeOptionsExposesAll31Tools(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	profile := filepath.Join(t.TempDir(), "handset.json")
+	if err := os.WriteFile(profile, []byte(`{}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ct, st := mcp.NewInMemoryTransports()
+	done := make(chan error, 1)
+	go func() {
+		done <- handset.ServeTransportWithOptions(ctx, handset.Config{}, "https://example.invalid/mcp", "tok", "", st, defaultMCPServeOptions(1, nil, nil, handset.TransportAuth{}), profile)
+	}()
+	c := mcp.NewClient(&mcp.Implementation{Name: "cmd-test", Version: "1"}, &mcp.ClientOptions{
+		Capabilities: handset.RuntimeCapabilities(),
+	})
+	cs, err := c.Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = cs.Close()
+	cancel()
+	<-done
+	if len(res.Tools) != 31 {
+		t.Fatalf("default comlink MCP server exposed %d tools, want 31", len(res.Tools))
+	}
+}

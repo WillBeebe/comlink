@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/WillBeebe/comlink/internal/handset"
 	"github.com/WillBeebe/nexum/v3/adapter"
 	"github.com/WillBeebe/nexum/v3/nex"
 )
@@ -43,7 +44,7 @@ func TestWireGoldenConstants(t *testing.T) {
 		{"magic", magic, "comlink-agreement-v1\n"},
 		{"magicV2", magicV2, "comlink-agreement-v2\n"},
 		{"magicV3", magicV3, "comlink-agreement-v3\n"},
-		{"ChunkMagic", ChunkMagic, "comlink-agree-chunk-v1\n"},
+		{"handset.ChunkMagic", handset.ChunkMagic, "comlink-agree-chunk-v1\n"},
 		{"ackSignDomain", ackSignDomain, "comlink-agreement-ack/v1"},
 		{"peerSyncHeader", peerSyncHeader, "COMLINKPEERSYNC1"},
 	}
@@ -61,7 +62,7 @@ func TestWireGoldenConstants(t *testing.T) {
 	if IsEnvelope([]byte("github.com/WillBeebe/comlink-agreement-v1\n{}")) {
 		t.Error("IsEnvelope unexpectedly accepted legacy-prefixed input")
 	}
-	if !IsChunk([]byte("comlink-agree-chunk-v1\n{}")) {
+	if !handset.IsChunk([]byte("comlink-agree-chunk-v1\n{}")) {
 		t.Error("IsChunk(comlink-agree-chunk-v1\\n{}) = false, want true")
 	}
 
@@ -197,7 +198,7 @@ func TestWireGoldenConstants(t *testing.T) {
 	}
 
 	// Chunk prefix from SplitForWire on >60 KiB payload.
-	frames, err := SplitForWire(bytes.Repeat([]byte("x"), SinglePacketMaxBytes+1))
+	frames, err := handset.SplitForWire(bytes.Repeat([]byte("x"), handset.SinglePacketMaxBytes+1))
 	if err != nil {
 		t.Fatal(err)
 	}

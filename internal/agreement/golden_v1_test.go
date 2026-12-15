@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WillBeebe/comlink/internal/handset"
 	"github.com/WillBeebe/nexum/v3/adapter"
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/nex"
@@ -321,10 +322,10 @@ func generateGoldenV1(t *testing.T) goldenArtifacts {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(chunkedRaw) <= SinglePacketMaxBytes {
-		t.Fatalf("chunkedRaw len = %d, want > %d", len(chunkedRaw), SinglePacketMaxBytes)
+	if len(chunkedRaw) <= handset.SinglePacketMaxBytes {
+		t.Fatalf("chunkedRaw len = %d, want > %d", len(chunkedRaw), handset.SinglePacketMaxBytes)
 	}
-	frames, err := SplitForWire(chunkedRaw)
+	frames, err := handset.SplitForWire(chunkedRaw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -539,7 +540,7 @@ func TestGoldenV1EnvelopesAndStore(t *testing.T) {
 	replay("streaming_report_v3.env", "streaming_report_v3_ack.env")
 
 	// Reassemble committed >60 KiB chunked envelope out of order (with one duplicate).
-	asm := NewChunkAssembler()
+	asm := handset.NewChunkAssembler()
 	order := make([]int, 0, want.ChunkCount+1)
 	for i := want.ChunkCount - 1; i >= 1; i-- {
 		order = append(order, i)
@@ -548,8 +549,8 @@ func TestGoldenV1EnvelopesAndStore(t *testing.T) {
 	var reassembled []byte
 	for idx, ci := range order {
 		raw := committed[goldenChunkName(ci)]
-		if !IsChunk(raw) {
-			t.Fatalf("chunk %d missing %q prefix", ci, ChunkMagic)
+		if !handset.IsChunk(raw) {
+			t.Fatalf("chunk %d missing %q prefix", ci, handset.ChunkMagic)
 		}
 		out, done, err := asm.Feed(raw)
 		if err != nil {
@@ -566,7 +567,7 @@ func TestGoldenV1EnvelopesAndStore(t *testing.T) {
 			reassembled = out
 		}
 	}
-	if len(reassembled) <= SinglePacketMaxBytes || len(reassembled) != want.ChunkedRawLen || sha256Hex(reassembled) != want.ChunkedRawSHA256 {
+	if len(reassembled) <= handset.SinglePacketMaxBytes || len(reassembled) != want.ChunkedRawLen || sha256Hex(reassembled) != want.ChunkedRawSHA256 {
 		t.Fatalf("reassembled chunked envelope mismatch: len=%d sha=%s", len(reassembled), sha256Hex(reassembled))
 	}
 	chunkAck, isAck, err := bob.IncomingWithAck(reassembled, alicePub)

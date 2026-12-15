@@ -1,4 +1,4 @@
-package handset_test
+package nexumtools_test
 
 import (
 	"context"
@@ -18,6 +18,7 @@ import (
 	"github.com/WillBeebe/comlink/internal/agreement"
 	"github.com/WillBeebe/comlink/internal/exchange"
 	"github.com/WillBeebe/comlink/internal/handset"
+	"github.com/WillBeebe/comlink/internal/nexumtools"
 
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/nex"
@@ -71,7 +72,7 @@ func (c *liveConnection) Read(ctx context.Context) (jsonrpc.Message, error) {
 // end-to-end across three isolated MCP handsets over a real Go Gateway + BEAM switch:
 //  1. Real immutable V2 Terms (task_id, generation, spec/acceptance hashes, deadlines, slots),
 //     plus closed-fail refusal when reusing the same nonce with modified terms.
-//  2. Authoritative read-only host clock wired through ServeTransportWithHeight.
+//  2. Authoritative read-only host clock wired through ServeTransportWithOptions + nexumtools.
 //  3. Genuine 3-party independent witness: Initiator opens with Worker, then dials Witness
 //     and runs request-less agreement_reconcile (even though Initiator's local Outbox items
 //     are already StatusResolved!) to propagate exact open + admit + report envelopes,
@@ -125,8 +126,8 @@ func TestRealV2TermsWitnessAndPeerConvergence(t *testing.T) {
 
 		clientTrans, serverTrans := mcp.NewInMemoryTransports()
 		go func() {
-			_ = handset.ServeTransportWithHeight(ctx, cfg, srv.URL+"/mcp", token, "", serverTrans, func() uint64 {
-				return trustedHeight.Load()
+			_ = handset.ServeTransportWithOptions(ctx, cfg, srv.URL+"/mcp", token, "", serverTrans, handset.ServeOptions{
+				Packs: []handset.ToolPack{nexumtools.New(trustedHeight.Load)},
 			}, profPath)
 		}()
 

@@ -28,6 +28,7 @@ import (
 	"github.com/WillBeebe/comlink/internal/agreement"
 	"github.com/WillBeebe/comlink/internal/exchange"
 	"github.com/WillBeebe/comlink/internal/handset"
+	"github.com/WillBeebe/comlink/internal/nexumtools"
 
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/nex"
@@ -305,7 +306,9 @@ func main() {
 
 		cTrans, sTrans := mcp.NewInMemoryTransports()
 		go func(cfg handset.Config, prof string) {
-			_ = handset.ServeTransportWithHeight(sctx, cfg, gwHTTP.URL+"/mcp", exchangeToken, "", sTrans, heightFn, prof)
+			_ = handset.ServeTransportWithOptions(sctx, cfg, gwHTTP.URL+"/mcp", exchangeToken, "", sTrans, handset.ServeOptions{
+				Packs: []handset.ToolPack{nexumtools.New(heightFn)},
+			}, prof)
 		}(s.cfg, s.profilePath)
 
 		mc := mcp.NewClient(&mcp.Implementation{Name: "comlink-agent-" + s.agentID, Version: "1.0"}, &mcp.ClientOptions{

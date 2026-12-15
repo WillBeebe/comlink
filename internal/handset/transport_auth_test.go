@@ -636,7 +636,7 @@ func startMTLSProxyAndExchange(t *testing.T, bundle testMTLSBundle, mother circu
 
 	enrollHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return enrollSrv }, &mcp.StreamableHTTPOptions{JSONResponse: true})
 
-	exch := newV3TestExchange(roots)
+	exch := newMockExchange(roots)
 	mcpHandler := exch.handler()
 
 	proxyMux := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

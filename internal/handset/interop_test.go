@@ -1,4 +1,4 @@
-package handset
+package handset_test
 
 import (
 	"archive/tar"
@@ -27,7 +27,9 @@ import (
 	"github.com/WillBeebe/comlink/internal/admission"
 	"github.com/WillBeebe/comlink/internal/agreement"
 	"github.com/WillBeebe/comlink/internal/delivery"
+	"github.com/WillBeebe/comlink/internal/handset"
 	"github.com/WillBeebe/comlink/internal/introduction"
+	"github.com/WillBeebe/comlink/internal/nexumtools"
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/identity"
 	"github.com/WillBeebe/nexum/v3/nex"
@@ -301,8 +303,8 @@ func newInteropServer(t *testing.T, mother circuit.Identity) *interopServer {
 	})
 
 	enrollHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return enrollSrv }, &mcp.StreamableHTTPOptions{JSONResponse: true})
-	ex := newMockExchange(roots)
-	mcpBase := ex.handler()
+	ex := handset.NewMockExchange(roots)
+	mcpBase := ex.Handler()
 	mcpHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			body, err := io.ReadAll(r.Body)
@@ -352,7 +354,7 @@ func (b *syncBuffer) String() string {
 
 type interopEndpoint struct {
 	client *mcp.ClientSession
-	events chan LiveEvent
+	events chan handset.LiveEvent
 	stderr *syncBuffer
 }
 
@@ -370,7 +372,7 @@ func (e interopEndpoint) call(t *testing.T, ctx context.Context, name string, ar
 	return raw
 }
 
-func (e interopEndpoint) waitEvent(t *testing.T, kind string) LiveEvent {
+func (e interopEndpoint) waitEvent(t *testing.T, kind string) handset.LiveEvent {
 	t.Helper()
 	timer := time.NewTimer(10 * time.Second)
 	defer timer.Stop()
@@ -382,7 +384,7 @@ func (e interopEndpoint) waitEvent(t *testing.T, kind string) LiveEvent {
 			}
 		case <-timer.C:
 			t.Fatalf("timed out waiting for event %q (stderr=%q)", kind, e.stderrString())
-			return LiveEvent{}
+			return handset.LiveEvent{}
 		}
 	}
 }
@@ -406,11 +408,11 @@ func startPrevMCP(t *testing.T, ctx context.Context, bin, stateDir, profile, roo
 	cmd := exec.CommandContext(ctx, bin, "mcp", "--enroll", "--state", stateDir, "--file", profile, "--roots", rootsFile, "--endpoint", endpoint)
 	stderr := &syncBuffer{}
 	cmd.Stderr = stderr
-	events := make(chan LiveEvent, 128)
+	events := make(chan handset.LiveEvent, 128)
 	client := mcp.NewClient(&mcp.Implementation{Name: "interop-prev-client", Version: "1"}, &mcp.ClientOptions{
-		Capabilities: RuntimeCapabilities(),
+		Capabilities: handset.RuntimeCapabilities(),
 	})
-	cs, err := client.Connect(ctx, liveTestTransport{Transport: &mcp.CommandTransport{Command: cmd}, events: events}, nil)
+	cs, err := client.Connect(ctx, handset.NewLiveTestTransport(&mcp.CommandTransport{Command: cmd}, events), nil)
 	if err != nil {
 		t.Fatalf("connect %s mcp: %v (stderr=%q)", bin, err, stderr.String())
 	}
@@ -444,8 +446,8 @@ func TestCrossVersionInterop(t *testing.T) {
 	}
 
 	t.Run("DialSayAgreementAndChunked", func(t *testing.T) {
-		headID, headPub := deterministicCircuitIdentity(t, "comlink/interop/head")
-		prevID, prevPub := deterministicCircuitIdentity(t, "comlink/interop/prev")
+		headID, headPub := handset.DeterministicCircuitIdentity(t, "comlink/interop/head")
+		prevID, prevPub := handset.DeterministicCircuitIdentity(t, "comlink/interop/prev")
 
 		headDir := filepath.Join(dir, "head")
 		prevDir := filepath.Join(dir, "prev")
@@ -458,7 +460,7 @@ func TestCrossVersionInterop(t *testing.T) {
 		headProfile := filepath.Join(headDir, "profile.json")
 		prevProfile := filepath.Join(prevDir, "profile.json")
 		writeSeedProfile := func(path string, id circuit.Identity) {
-			raw, _ := json.Marshal(Config{Identity: id, Roots: srv.roots, Audience: endpoint})
+			raw, _ := json.Marshal(handset.Config{Identity: id, Roots: srv.roots, Audience: endpoint})
 			if err := os.WriteFile(path, raw, 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -467,7 +469,7 @@ func TestCrossVersionInterop(t *testing.T) {
 		writeSeedProfile(prevProfile, prevID)
 
 		// Enroll HEAD through /enroll/mcp and serve over in-memory transport.
-		headCfg, headTok, err := Enroll(ctx, headProfile, rootsFile, endpoint, "")
+		headCfg, headTok, err := handset.Enroll(ctx, headProfile, rootsFile, endpoint, "")
 		if err != nil {
 			t.Fatalf("HEAD Enroll: %v", err)
 		}
@@ -477,13 +479,13 @@ func TestCrossVersionInterop(t *testing.T) {
 		headDone := make(chan struct{})
 		go func() {
 			defer close(headDone)
-			_ = ServeTransportWithHeight(headCtx, headCfg, endpoint, headTok, "", st, nil, headProfile)
+			_ = handset.ServeTransportWithOptions(headCtx, headCfg, endpoint, headTok, "", st, handset.ServeOptions{Packs: []handset.ToolPack{nexumtools.New(nil)}}, headProfile)
 		}()
-		headEvents := make(chan LiveEvent, 128)
+		headEvents := make(chan handset.LiveEvent, 128)
 		headClient := mcp.NewClient(&mcp.Implementation{Name: "interop-head-client", Version: "1"}, &mcp.ClientOptions{
-			Capabilities: RuntimeCapabilities(),
+			Capabilities: handset.RuntimeCapabilities(),
 		})
-		headCS, err := headClient.Connect(ctx, liveTestTransport{Transport: ct, events: headEvents}, nil)
+		headCS, err := headClient.Connect(ctx, handset.NewLiveTestTransport(ct, headEvents), nil)
 		if err != nil {
 			t.Fatalf("HEAD connect: %v", err)
 		}
@@ -677,12 +679,12 @@ func TestCrossVersionInterop(t *testing.T) {
 		if err := os.MkdirAll(badHeadDir, 0700); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := Enroll(ctx, filepath.Join(badHeadDir, "profile.json"), rootsFile, endpoint, ""); err == nil {
+		if _, _, err := handset.Enroll(ctx, filepath.Join(badHeadDir, "profile.json"), rootsFile, endpoint, ""); err == nil {
 			t.Fatal("HEAD Enroll unexpectedly accepted challenge signed with legacy prefix")
 		}
 
 		// 3. Server-side ChallengeRequest verification refuses request signed with legacy prefix.
-		clientID, _ := deterministicCircuitIdentity(t, "comlink/interop/legacy-req")
+		clientID, _ := handset.DeterministicCircuitIdentity(t, "comlink/interop/legacy-req")
 		req, err := admission.Request(clientID, "enroll", "", endpoint, nil, time.Now().UTC())
 		if err != nil {
 			t.Fatal(err)

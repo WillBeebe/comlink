@@ -20,6 +20,7 @@ import (
 
 	"github.com/WillBeebe/comlink/internal/exchange"
 	"github.com/WillBeebe/comlink/internal/handset"
+	"github.com/WillBeebe/comlink/internal/nexumtools"
 	"github.com/WillBeebe/nexum/v3/circuit"
 )
 
@@ -212,7 +213,10 @@ func run(args []string) error {
 		if *enroll {
 			ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer cancel()
-			return handset.ServePublicWithMaxCalls(ctx, *file, *rootsFile, *endpoint, *ca, *maxCalls)
+			return handset.ServePairedWithOptions(ctx, *file, *rootsFile, *endpoint, *ca, handset.ServeOptions{
+				MaxCalls: *maxCalls,
+				Packs:    []handset.ToolPack{nexumtools.New(nil)},
+			})
 		}
 	}
 	raw, e := exchange.ReadPrivate(*tokenFile)
@@ -230,7 +234,10 @@ func run(args []string) error {
 		if e = privateRead(*file, &cfg); e != nil {
 			return e
 		}
-		return handset.ServeWithMaxCalls(ctx, cfg, *endpoint, token, *ca, *maxCalls, *file)
+		return handset.ServeWithOptions(ctx, cfg, *endpoint, token, *ca, handset.ServeOptions{
+			MaxCalls: *maxCalls,
+			Packs:    []handset.ToolPack{nexumtools.New(nil)},
+		}, *file)
 	}
 	var roots map[string]string
 	raw, e = os.ReadFile(*rootsFile)

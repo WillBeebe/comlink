@@ -134,3 +134,25 @@ func TestReceiveAfterDisconnectCannotResurrectCall(t *testing.T) {
 		t.Fatal("late packet notified runtime after disconnect")
 	}
 }
+
+func acceptCall(t *testing.T, r *receiveRig) {
+	t.Helper()
+	r.callee.receive(Event{Type: "ring", Packet: r.state.Dial, State: &r.state})
+	calleeKey, err := circuit.Ephemeral()
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := circuit.Packet{Kind: "comlink.circuit", Call: r.state.ID, Epoch: r.state.Dial.Epoch, From: r.callee.Config.Credential.Number, To: r.caller.Config.Credential.Number, Type: "answer", Seq: 1, Previous: r.state.Head, Key: calleeKey.PublicKey().Bytes()}
+	answer.Sign(r.callee.Config.Identity)
+	r.caller.receive(Event{Type: "answer", Packet: answer})
+	live := r.callee.calls[r.state.ID]
+	next, err := circuit.Apply(live.State, answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live.State = next
+	live.Key, err = circuit.Key(calleeKey, r.state.Dial.Key, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+}

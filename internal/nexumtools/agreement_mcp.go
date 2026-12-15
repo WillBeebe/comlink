@@ -1,4 +1,4 @@
-package handset
+package nexumtools
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 
 	"github.com/WillBeebe/comlink/internal/agreement"
 	"github.com/WillBeebe/comlink/internal/delivery"
+	"github.com/WillBeebe/comlink/internal/handset"
 
 	"github.com/WillBeebe/nexum/v3/adapter"
 	"github.com/WillBeebe/nexum/v3/nex"
@@ -76,7 +77,7 @@ type agreementToolResult struct {
 	PeerConvergence   map[string]agreement.PeerSyncSummary `json:"peer_convergence,omitempty"`
 }
 
-func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
+func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), getSess func() *agreement.Session) {
 	mcp.AddTool(server, &mcp.Tool{Name: "agreement_open", InputSchema: agreementOpenSchema, Description: "Create a two-party, three-party, or multi-witness (up to 8 witnesses) Protocol agreement with the peer on an answered call and send the spec. Work and evidence, not communication consent. Same nonce retries the identical spec; altered terms on the same nonce fail closed. Optional terms bind ProtocolVersionV2, task_id, generation, dissent_policy (record|block|block_fast), content-addressed specification/acceptance hashes, deadlines, and artifact slots."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
 		Call      string           `json:"call"`
 		Purpose   string           `json:"purpose"`
@@ -90,7 +91,7 @@ func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		if in.Witness != nil && len(in.Witnesses) > 0 {
 			return agreementFailed(in.Call, errors.New("specify witness or witnesses, not both"))
 		}
-		p, sess, peer, _, err := agreementCall(get, in.Call)
+		p, sess, peer, _, err := agreementCall(get, getSess, in.Call)
 		if err != nil {
 			return agreementFailed(in.Call, err)
 		}
@@ -130,7 +131,7 @@ func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		Artifacts   []nex.NamedArtifact       `json:"artifacts,omitempty"`
 		Attestation *nex.ExecutionAttestation `json:"attestation,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
-		p, sess, _, dest, err := agreementCall(get, in.Call)
+		p, sess, _, dest, err := agreementCall(get, getSess, in.Call)
 		if err != nil {
 			return agreementFailed(in.Call, err)
 		}
@@ -161,7 +162,7 @@ func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		ProtocolID string `json:"protocol_id"`
 		Call       string `json:"call,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
-		p, sess, err := agreementSession(get)
+		p, sess, err := agreementSession(get, getSess)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -172,7 +173,7 @@ func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		conv, _ := sess.PeerConvergence(in.ProtocolID)
 		out := map[string]any{"view": view, "work_succeeded": work, "peer_convergence": conv}
 		if in.Call != "" {
-			peer, _, err := p.acceptedPeer(in.Call)
+			peer, _, err := p.AcceptedPeer(in.Call)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -197,7 +198,7 @@ func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		Call    string `json:"call,omitempty"`
 		Request string `json:"request,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
-		p, sess, err := agreementSession(get)
+		p, sess, err := agreementSession(get, getSess)
 		if err != nil {
 			return agreementFailed(in.Call, err)
 		}
@@ -236,7 +237,7 @@ func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 			// on in.Call has not yet cryptographically acknowledged (Gap 3 & Gap 6)!
 			var peerSynced int
 			if in.Call != "" {
-				peer, _, perr := p.acceptedPeer(in.Call)
+				peer, _, perr := p.AcceptedPeer(in.Call)
 				if perr != nil {
 					return agreementFailed(in.Call, perr)
 				}
@@ -260,7 +261,7 @@ func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		fillAgreementView(sess, resp.AgreementID, &out)
 		if err != nil {
 			if in.Call != "" && errors.Is(err, adapter.ErrNotFound) {
-				if peer, _, perr := p.acceptedPeer(in.Call); perr == nil {
+				if peer, _, perr := p.AcceptedPeer(in.Call); perr == nil {
 					if pendingEnvs, perr := sess.PendingPeerEnvelopes(peer.ID(), in.Request); perr == nil && len(pendingEnvs) > 0 {
 						var lastEnv delivery.Envelope
 						for _, envBytes := range pendingEnvs {
@@ -282,7 +283,7 @@ func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		if in.Call == "" {
 			return agreementResult(out)
 		}
-		peer, _, perr := p.acceptedPeer(in.Call)
+		peer, _, perr := p.AcceptedPeer(in.Call)
 		if perr != nil {
 			return agreementFailed(in.Call, perr)
 		}
@@ -317,14 +318,14 @@ func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		AccordID       string   `json:"accord_id,omitempty"`
 		MaxConcurrency int      `json:"max_concurrency,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
-		p, sess, err := agreementSession(get)
+		p, sess, err := agreementSession(get, getSess)
 		if err != nil {
 			return nil, nil, err
 		}
 		targets := make(map[string][][]byte, len(in.Calls))
 		errorsByCall := make(map[string]string)
 		for _, callID := range in.Calls {
-			peer, _, perr := p.acceptedPeer(callID)
+			peer, _, perr := p.AcceptedPeer(callID)
 			if perr != nil {
 				errorsByCall[callID] = perr.Error()
 				continue
@@ -359,9 +360,9 @@ func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 			}
 			targets[callID] = batch
 		}
-		results := p.BroadcastAgreements(ctx, targets, in.MaxConcurrency)
+		results := p.BroadcastData(ctx, targets, in.MaxConcurrency)
 		for cid, errText := range errorsByCall {
-			results[cid] = BroadcastResult{Call: cid, Error: errText}
+			results[cid] = handset.BroadcastResult{Call: cid, Error: errText}
 		}
 		return nil, map[string]any{"results": results}, nil
 	})
@@ -369,7 +370,7 @@ func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		Call string         `json:"call"`
 		Spec nex.AccordSpec `json:"spec"`
 	}) (*mcp.CallToolResult, any, error) {
-		p, sess, _, _, err := agreementCall(get, in.Call)
+		p, sess, _, _, err := agreementCall(get, getSess, in.Call)
 		if err != nil {
 			return agreementFailed(in.Call, err)
 		}
@@ -393,7 +394,7 @@ func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		Signature []byte            `json:"signature,omitempty"`
 		Height    uint64            `json:"height"`
 	}) (*mcp.CallToolResult, any, error) {
-		p, sess, _, _, err := agreementCall(get, in.Call)
+		p, sess, _, _, err := agreementCall(get, getSess, in.Call)
 		if err != nil {
 			return agreementFailed(in.Call, err)
 		}
@@ -413,7 +414,7 @@ func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 	mcp.AddTool(server, &mcp.Tool{Name: "accord_view", Description: "Read local AccordView and per-peer cryptographic convergence status for an Accord."}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		AccordID string `json:"accord_id"`
 	}) (*mcp.CallToolResult, any, error) {
-		_, sess, err := agreementSession(get)
+		_, sess, err := agreementSession(get, getSess)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -429,7 +430,7 @@ func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		ExpectedTaskID     string          `json:"expected_task_id"`
 		ExpectedResultHash string          `json:"expected_result_hash"`
 	}) (*mcp.CallToolResult, any, error) {
-		p, sess, _, _, err := agreementCall(get, in.Call)
+		p, sess, _, _, err := agreementCall(get, getSess, in.Call)
 		if err != nil {
 			return agreementFailed(in.Call, err)
 		}
@@ -445,7 +446,7 @@ func addAgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		}
 		return nil, out, nil
 	})
-	addV3AgreementTools(server, get)
+	addV3AgreementTools(server, get, getSess)
 }
 
 func v3ToolSchema(req []string, props map[string]map[string]any) json.RawMessage {
@@ -461,8 +462,8 @@ func v3ToolSchema(req []string, props map[string]map[string]any) json.RawMessage
 	return raw
 }
 
-func addV3AgreementTools(server *mcp.Server, get func() (*Phone, error)) {
-	sendIfCall := func(ctx context.Context, p *Phone, call string, raw []byte, out map[string]any) (*mcp.CallToolResult, any, error) {
+func addV3AgreementTools(server *mcp.Server, get func() (*handset.Phone, error), getSess func() *agreement.Session) {
+	sendIfCall := func(ctx context.Context, p *handset.Phone, call string, raw []byte, out map[string]any) (*mcp.CallToolResult, any, error) {
 		if call == "" {
 			return nil, out, nil
 		}
@@ -494,13 +495,13 @@ func addV3AgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		Call string                       `json:"call,omitempty"`
 		Spec nex.TwoPhaseSealedAccordSpec `json:"spec"`
 	}) (*mcp.CallToolResult, any, error) {
-		var p *Phone
+		var p *handset.Phone
 		var sess *agreement.Session
 		var err error
 		if in.Call != "" {
-			p, sess, _, _, err = agreementCall(get, in.Call)
+			p, sess, _, _, err = agreementCall(get, getSess, in.Call)
 		} else {
-			p, sess, err = agreementSession(get)
+			p, sess, err = agreementSession(get, getSess)
 		}
 		if err != nil {
 			return v3Err(in.Call, err)
@@ -523,13 +524,13 @@ func addV3AgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		Option     nex.AccordOption `json:"option"`
 		ProposedAt int64            `json:"proposed_at,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
-		var p *Phone
+		var p *handset.Phone
 		var sess *agreement.Session
 		var err error
 		if in.Call != "" {
-			p, sess, _, _, err = agreementCall(get, in.Call)
+			p, sess, _, _, err = agreementCall(get, getSess, in.Call)
 		} else {
-			p, sess, err = agreementSession(get)
+			p, sess, err = agreementSession(get, getSess)
 		}
 		if err != nil {
 			return v3Err(in.Call, err)
@@ -552,13 +553,13 @@ func addV3AgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		Payload  nex.AttestPayload `json:"payload"`
 		Height   uint64            `json:"height"`
 	}) (*mcp.CallToolResult, any, error) {
-		var p *Phone
+		var p *handset.Phone
 		var sess *agreement.Session
 		var err error
 		if in.Call != "" {
-			p, sess, _, _, err = agreementCall(get, in.Call)
+			p, sess, _, _, err = agreementCall(get, getSess, in.Call)
 		} else {
-			p, sess, err = agreementSession(get)
+			p, sess, err = agreementSession(get, getSess)
 		}
 		if err != nil {
 			return v3Err(in.Call, err)
@@ -579,13 +580,13 @@ func addV3AgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		AccordID        string `json:"accord_id"`
 		FreezeTimestamp int64  `json:"freeze_timestamp,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
-		var p *Phone
+		var p *handset.Phone
 		var sess *agreement.Session
 		var err error
 		if in.Call != "" {
-			p, sess, _, _, err = agreementCall(get, in.Call)
+			p, sess, _, _, err = agreementCall(get, getSess, in.Call)
 		} else {
-			p, sess, err = agreementSession(get)
+			p, sess, err = agreementSession(get, getSess)
 		}
 		if err != nil {
 			return v3Err(in.Call, err)
@@ -610,13 +611,13 @@ func addV3AgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		RationaleHash string                        `json:"rationale_hash"`
 		CastAt        int64                         `json:"cast_at,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
-		var p *Phone
+		var p *handset.Phone
 		var sess *agreement.Session
 		var err error
 		if in.Call != "" {
-			p, sess, _, _, err = agreementCall(get, in.Call)
+			p, sess, _, _, err = agreementCall(get, getSess, in.Call)
 		} else {
-			p, sess, err = agreementSession(get)
+			p, sess, err = agreementSession(get, getSess)
 		}
 		if err != nil {
 			return v3Err(in.Call, err)
@@ -641,13 +642,13 @@ func addV3AgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		Snapshot        *nex.TwoPhaseThresholdSnapshot          `json:"snapshot,omitempty"`
 		Partial         *nex.TwoPhaseThresholdPartialDecryption `json:"partial,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
-		var p *Phone
+		var p *handset.Phone
 		var sess *agreement.Session
 		var err error
 		if in.Call != "" {
-			p, sess, _, _, err = agreementCall(get, in.Call)
+			p, sess, _, _, err = agreementCall(get, getSess, in.Call)
 		} else {
-			p, sess, err = agreementSession(get)
+			p, sess, err = agreementSession(get, getSess)
 		}
 		if err != nil {
 			return v3Err(in.Call, err)
@@ -695,13 +696,13 @@ func addV3AgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		Threshold         bool                         `json:"threshold,omitempty"`
 		TalliedAt         int64                        `json:"tallied_at,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
-		var p *Phone
+		var p *handset.Phone
 		var sess *agreement.Session
 		var err error
 		if in.Call != "" {
-			p, sess, _, _, err = agreementCall(get, in.Call)
+			p, sess, _, _, err = agreementCall(get, getSess, in.Call)
 		} else {
-			p, sess, err = agreementSession(get)
+			p, sess, err = agreementSession(get, getSess)
 		}
 		if err != nil {
 			return v3Err(in.Call, err)
@@ -732,7 +733,7 @@ func addV3AgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 	}), Description: "Read local TwoPhaseAccordView, phase, ballots, threshold partials, winner/deadlock, and per-peer convergence status."}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		AccordID string `json:"accord_id"`
 	}) (*mcp.CallToolResult, any, error) {
-		_, sess, err := agreementSession(get)
+		_, sess, err := agreementSession(get, getSess)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -754,18 +755,18 @@ func addV3AgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		Bundle       nex.CausalSoDProofBundle `json:"bundle"`
 		Participants []nex.Public             `json:"participants,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
-		var p *Phone
+		var p *handset.Phone
 		var sess *agreement.Session
 		var err error
 		participants := in.Participants
 		if in.Call != "" {
 			var peer nex.Public
-			p, sess, peer, _, err = agreementCall(get, in.Call)
+			p, sess, peer, _, err = agreementCall(get, getSess, in.Call)
 			if err == nil && len(participants) == 0 {
 				participants = []nex.Public{sess.Self(), peer}
 			}
 		} else {
-			p, sess, err = agreementSession(get)
+			p, sess, err = agreementSession(get, getSess)
 		}
 		if err != nil {
 			return v3Err(in.Call, err)
@@ -788,18 +789,18 @@ func addV3AgreementTools(server *mcp.Server, get func() (*Phone, error)) {
 		Report       nex.StreamingWorkReport `json:"report"`
 		Participants []nex.Public            `json:"participants,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
-		var p *Phone
+		var p *handset.Phone
 		var sess *agreement.Session
 		var err error
 		participants := in.Participants
 		if in.Call != "" {
 			var peer nex.Public
-			p, sess, peer, _, err = agreementCall(get, in.Call)
+			p, sess, peer, _, err = agreementCall(get, getSess, in.Call)
 			if err == nil && len(participants) == 0 {
 				participants = []nex.Public{sess.Self(), peer}
 			}
 		} else {
-			p, sess, err = agreementSession(get)
+			p, sess, err = agreementSession(get, getSess)
 		}
 		if err != nil {
 			return v3Err(in.Call, err)
@@ -825,32 +826,35 @@ func fillAgreementView(sess *agreement.Session, protocolID string, out *agreemen
 	}
 }
 
-func agreementSession(get func() (*Phone, error)) (*Phone, *agreement.Session, error) {
+func agreementSession(get func() (*handset.Phone, error), getSess func() *agreement.Session) (*handset.Phone, *agreement.Session, error) {
 	p, err := get()
 	if err != nil {
 		return nil, nil, err
 	}
-	sess := p.Agreements()
+	var sess *agreement.Session
+	if getSess != nil {
+		sess = getSess()
+	}
 	if sess == nil {
-		return nil, nil, errors.New("persistent profile required for agreements")
+		return nil, nil, errPersistentProfileRequired
 	}
 	return p, sess, nil
 }
 
-func agreementCall(get func() (*Phone, error), call string) (*Phone, *agreement.Session, nex.Public, string, error) {
-	p, sess, err := agreementSession(get)
+func agreementCall(get func() (*handset.Phone, error), getSess func() *agreement.Session, call string) (*handset.Phone, *agreement.Session, nex.Public, string, error) {
+	p, sess, err := agreementSession(get, getSess)
 	if err != nil {
 		return nil, nil, nex.Public{}, "", err
 	}
-	peer, dest, err := p.acceptedPeer(call)
+	peer, dest, err := p.AcceptedPeer(call)
 	if err != nil {
 		return nil, nil, nex.Public{}, "", err
 	}
 	return p, sess, peer, dest, nil
 }
 
-func sendAgreement(ctx context.Context, p *Phone, call string, raw []byte) (delivery.Envelope, error) {
-	return p.SendAgreementBytes(ctx, call, raw)
+func sendAgreement(ctx context.Context, p *handset.Phone, call string, raw []byte) (delivery.Envelope, error) {
+	return p.SendData(ctx, call, raw)
 }
 
 func agreementFailed(call string, err error) (*mcp.CallToolResult, any, error) {

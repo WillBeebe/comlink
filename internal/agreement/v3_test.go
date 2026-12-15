@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WillBeebe/comlink/internal/handset"
 	"github.com/WillBeebe/nexum/v3/adapter"
 	"github.com/WillBeebe/nexum/v3/nex"
 )
@@ -61,14 +62,14 @@ func makeV3Option(id, title string, prio uint32) nex.AccordOption {
 
 func deliverV3ViaChunking(t *testing.T, from, to *Session, raw []byte) {
 	t.Helper()
-	frames, err := SplitForWire(raw)
+	frames, err := handset.SplitForWire(raw)
 	if err != nil {
 		t.Fatalf("SplitForWire: %v", err)
 	}
-	asm := NewChunkAssembler()
+	asm := handset.NewChunkAssembler()
 	var assembled []byte
 	for _, fr := range frames {
-		if IsChunk(fr) {
+		if handset.IsChunk(fr) {
 			res, complete, aerr := asm.Feed(fr)
 			if aerr != nil {
 				t.Fatalf("ChunkAssembler.Feed: %v", aerr)

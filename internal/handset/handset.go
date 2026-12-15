@@ -2,27 +2,28 @@
 package handset
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdh"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
-	"github.com/WillBeebe/comlink/internal/admission"
-	"github.com/WillBeebe/comlink/internal/agreement"
-	"github.com/WillBeebe/comlink/internal/delivery"
-	"github.com/WillBeebe/comlink/internal/introduction"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/WillBeebe/comlink/internal/admission"
+	"github.com/WillBeebe/comlink/internal/delivery"
+	"github.com/WillBeebe/comlink/internal/introduction"
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/nex"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -50,7 +51,7 @@ type liveCall struct {
 	Private *ecdh.PrivateKey
 	Key     []byte
 	opMu    sync.Mutex
-	chunks  *agreement.ChunkAssembler
+	chunks  *ChunkAssembler
 }
 
 // ConnectOptions configures optional handset behavior such as HTTP status
@@ -66,8 +67,24 @@ type ConnectOptions struct {
 	TransportAuth    TransportAuth
 }
 
-// BroadcastResult captures the outcome of sending agreement envelopes on one
-// answered call during Phone.BroadcastAgreements.
+// DataHandler processes a decrypted, reassembled payload received on an "agree"
+// packet (or a legacy "say" packet matching a registered prefix). Handlers run
+// strictly outside Phone's internal mutex and must not retain payload because
+// Phone clears the slice as soon as the handler returns.
+//
+// Returning a non-empty eventType and nil error emits an Event of that type
+// with empty Text. Returning an empty eventType and nil error consumes the
+// payload without emitting an Event. Returning a non-nil error suppresses the
+// Event and increments DroppedDataCount without closing the call.
+type DataHandler func(call string, sender nex.Public, payload []byte) (eventType string, err error)
+
+type dataHandlerEntry struct {
+	prefix  []byte
+	handler DataHandler
+}
+
+// BroadcastResult captures the outcome of sending data payloads on one
+// answered call during Phone.BroadcastData.
 type BroadcastResult struct {
 	Call          string             `json:"call"`
 	EnvelopesSent int                `json:"envelopes_sent"`
@@ -93,7 +110,8 @@ type Phone struct {
 	maxCalls     int
 	calls        map[string]*liveCall
 	notify       func(Event)
-	agreements   *agreement.Session
+	dataHandlers []dataHandlerEntry
+	droppedData  atomic.Uint64
 	packetSubmit func(context.Context, string, string, string) (delivery.Envelope, error)
 	done         chan struct{}
 	disconnect   sync.Once
@@ -411,20 +429,56 @@ func (p *Phone) effectiveMaxCalls() int {
 	return p.maxCalls
 }
 
-// Connected reports whether the authenticated remote session remains usable.
-// Registration must establish a new session after remote loss.
-func (p *Phone) AttachAgreements(s *agreement.Session) {
-	p.mu.Lock()
-	p.agreements = s
-	p.mu.Unlock()
-}
-
-func (p *Phone) Agreements() *agreement.Session {
+// HandleData registers handler for decrypted "agree" payloads (and legacy "say"
+// payloads) beginning with prefix. When multiple prefixes match, the longest
+// prefix wins. Passing a nil handler removes the registration for prefix. Empty
+// prefixes are ignored so callers cannot intercept plain speech.
+func (p *Phone) HandleData(prefix string, handler DataHandler) {
+	if prefix == "" {
+		return
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.agreements
+	for i, entry := range p.dataHandlers {
+		if string(entry.prefix) == prefix {
+			if handler == nil {
+				copy(p.dataHandlers[i:], p.dataHandlers[i+1:])
+				p.dataHandlers[len(p.dataHandlers)-1] = dataHandlerEntry{}
+				p.dataHandlers = p.dataHandlers[:len(p.dataHandlers)-1]
+			} else {
+				p.dataHandlers[i].handler = handler
+			}
+			return
+		}
+	}
+	if handler == nil {
+		return
+	}
+	p.dataHandlers = append(p.dataHandlers, dataHandlerEntry{prefix: []byte(prefix), handler: handler})
+	sort.SliceStable(p.dataHandlers, func(i, j int) bool {
+		return len(p.dataHandlers[i].prefix) > len(p.dataHandlers[j].prefix)
+	})
 }
 
+func (p *Phone) matchDataHandlerLocked(payload []byte) DataHandler {
+	for _, entry := range p.dataHandlers {
+		if bytes.HasPrefix(payload, entry.prefix) {
+			return entry.handler
+		}
+	}
+	return nil
+}
+
+// DroppedDataCount returns the atomic count of incoming "agree" payloads (and
+// prefix-matched legacy "say" data payloads) dropped because they were
+// malformed, unmatched by any registered HandleData prefix, or rejected by
+// their handler.
+func (p *Phone) DroppedDataCount() uint64 {
+	return p.droppedData.Load()
+}
+
+// Connected reports whether the authenticated remote session remains usable.
+// Registration must establish a new session after remote loss.
 func (p *Phone) Connected() bool {
 	select {
 	case <-p.done:
@@ -800,7 +854,10 @@ func (p *Phone) actOnCall(ctx context.Context, id, action, text string, c *liveC
 	}
 	return env, nil
 }
-func (p *Phone) acceptedPeer(call string) (nex.Public, string, error) {
+
+// AcceptedPeer returns the authenticated public key and number of the peer on
+// an answered call, or an error when the call is absent or not yet accepted.
+func (p *Phone) AcceptedPeer(call string) (nex.Public, string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	c := p.calls[call]
@@ -823,11 +880,11 @@ func (p *Phone) submit(ctx context.Context, call, action, text string) (delivery
 	return p.ActSubmission(ctx, call, action, text)
 }
 
-// SendAgreementBytes sends a signed agreement envelope over an answered call,
-// transparently splitting envelopes > 60 KiB (up to 2 MiB) into content-addressed
-// comlink-agree-chunk-v1 frames while keeping <= 60 KiB envelopes single-packet.
-func (p *Phone) SendAgreementBytes(ctx context.Context, call string, raw []byte) (delivery.Envelope, error) {
-	frames, err := agreement.SplitForWire(raw)
+// SendData sends a payload over an answered call on encrypted "agree" packets,
+// transparently splitting payloads > 60 KiB (up to 2 MiB) into content-addressed
+// comlink-agree-chunk-v1 frames while keeping <= 60 KiB payloads single-packet.
+func (p *Phone) SendData(ctx context.Context, call string, payload []byte) (delivery.Envelope, error) {
+	frames, err := SplitForWire(payload)
 	if err != nil {
 		env := delivery.Local(delivery.NotSubmitted, call, 0, err)
 		return env, delivery.Wrap(env, err)
@@ -843,10 +900,10 @@ func (p *Phone) SendAgreementBytes(ctx context.Context, call string, raw []byte)
 	return last, nil
 }
 
-// BroadcastAgreements sends per-call agreement envelopes across multiple
-// answered calls in parallel using a bounded worker pool. Each call keeps its
-// own independent E2EE circuit key and per-call sequencing lock.
-func (p *Phone) BroadcastAgreements(ctx context.Context, targets map[string][][]byte, maxConcurrency int) map[string]BroadcastResult {
+// BroadcastData sends per-call payloads across multiple answered calls in
+// parallel using a bounded worker pool. Each call keeps its own independent
+// E2EE circuit key and per-call sequencing lock.
+func (p *Phone) BroadcastData(ctx context.Context, targets map[string][][]byte, maxConcurrency int) map[string]BroadcastResult {
 	results := make(map[string]BroadcastResult, len(targets))
 	if len(targets) == 0 {
 		return results
@@ -875,7 +932,7 @@ func (p *Phone) BroadcastAgreements(ctx context.Context, targets map[string][][]
 			}
 			res := BroadcastResult{Call: cid}
 			for _, raw := range list {
-				env, err := p.SendAgreementBytes(ctx, cid, raw)
+				env, err := p.SendData(ctx, cid, raw)
 				envCopy := env
 				res.Delivery = &envCopy
 				if err != nil {
@@ -944,9 +1001,9 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 	}
 	packet := event.Packet
 	event.Call = packet.Call
-	var agreementPlain []byte
-	var agreementSender nex.Public
-	var agreements *agreement.Session
+	var dataPlain []byte
+	var dataSender nex.Public
+	var dataHandler DataHandler
 	validType := event.Type == "ring" && packet.Type == "dial"
 	switch event.Type {
 	case "answer", "reject", "say", "agree", "hangup":
@@ -991,23 +1048,39 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 					if e != nil {
 						break
 					}
-					if packet.Type == "agree" || agreement.IsEnvelope(text) {
+					if packet.Type == "agree" {
 						event.Text = ""
-						if packet.Type == "agree" && agreement.IsChunk(text) {
+						if IsChunk(text) {
 							if c.chunks == nil {
-								c.chunks = agreement.NewChunkAssembler()
+								c.chunks = NewChunkAssembler()
 							}
 							reassembled, done, cerr := c.chunks.Feed(text)
-							if cerr == nil && done && agreement.IsEnvelope(reassembled) {
-								agreementPlain = reassembled
-								agreementSender = owner
-								agreements = p.agreements
+							if cerr != nil {
+								p.droppedData.Add(1)
+							} else if done {
+								if h := p.matchDataHandlerLocked(reassembled); h != nil {
+									dataPlain = reassembled
+									dataSender = owner
+									dataHandler = h
+								} else {
+									clear(reassembled)
+									p.droppedData.Add(1)
+								}
 							}
-						} else if agreement.IsEnvelope(text) {
-							agreementPlain = append([]byte(nil), text...)
-							agreementSender = owner
-							agreements = p.agreements
+						} else if h := p.matchDataHandlerLocked(text); h != nil {
+							dataPlain = append([]byte(nil), text...)
+							dataSender = owner
+							dataHandler = h
+						} else {
+							p.droppedData.Add(1)
 						}
+						clear(text)
+					} else if h := p.matchDataHandlerLocked(text); h != nil {
+						// Legacy "say" routing for registered data prefixes.
+						event.Text = ""
+						dataPlain = append([]byte(nil), text...)
+						dataSender = owner
+						dataHandler = h
 						clear(text)
 					} else if packet.Type == "say" {
 						event.Text = string(text)
@@ -1045,20 +1118,25 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 			link.Close()
 		}
 	}
-	skipNotify := packet.Type == "agree" && agreementPlain == nil
-	if e == nil && agreementPlain != nil {
-		if agreements == nil {
+	skipNotify := packet.Type == "agree" && dataPlain == nil
+	if e == nil && dataPlain != nil {
+		var evType string
+		var hErr error
+		func() {
+			defer clear(dataPlain)
+			if dataHandler != nil {
+				evType, hErr = dataHandler(packet.Call, dataSender, dataPlain)
+			}
+		}()
+		if hErr != nil {
 			skipNotify = true
-		} else if _, isAck, incErr := agreements.IncomingWithAck(agreementPlain, agreementSender); incErr != nil {
+			p.droppedData.Add(1)
+		} else if evType == "" {
 			skipNotify = true
-		} else if isAck {
-			event.Type = "agreement"
-			event.Text = ""
 		} else {
-			event.Type = "agreement"
+			event.Type = evType
 			event.Text = ""
 		}
-		clear(agreementPlain)
 	}
 	if closed && p.notify != nil {
 		p.notify(Event{Type: "closed", Call: packet.Call})

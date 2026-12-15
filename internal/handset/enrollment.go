@@ -328,8 +328,8 @@ func ServePaired(ctx context.Context, path, roots, endpoint, ca string, maxCalls
 	return ServePairedWithHeightAndAuth(ctx, path, roots, endpoint, ca, maxCalls, local, nil, TransportAuth{})
 }
 
-// ServePairedWithHeight lets a paired host opt in to an authoritative v2
-// agreement clock. Each endpoint chooses its own source before registration.
+// ServePairedWithHeight lets a paired host configure paired serving; pass
+// nexumtools.New(height) via ServePairedWithOptions to enable agreement tools.
 func ServePairedWithHeight(ctx context.Context, path, roots, endpoint, ca string, maxCalls int, local *LocalConfig, height func() uint64) error {
 	return ServePairedWithHeightAndAuth(ctx, path, roots, endpoint, ca, maxCalls, local, height, TransportAuth{})
 }
@@ -340,11 +340,19 @@ func ServePairedWithAuth(ctx context.Context, path, roots, endpoint, ca string, 
 	return ServePairedWithHeightAndAuth(ctx, path, roots, endpoint, ca, maxCalls, local, nil, auth)
 }
 
-// ServePairedWithHeightAndAuth serves the local handset MCP session with an
-// optional authoritative v2 agreement clock and reverse-proxy transport
-// authentication.
-func ServePairedWithHeightAndAuth(ctx context.Context, path, roots, endpoint, ca string, maxCalls int, local *LocalConfig, height func() uint64, auth TransportAuth) error {
-	if err := auth.Validate(); err != nil {
+// ServePairedWithHeightAndAuth is retained for compatibility; pass
+// nexumtools.New(height) via ServePairedWithOptions to enable agreement tools.
+func ServePairedWithHeightAndAuth(ctx context.Context, path, roots, endpoint, ca string, maxCalls int, local *LocalConfig, _ func() uint64, auth TransportAuth) error {
+	return ServePairedWithOptions(ctx, path, roots, endpoint, ca, ServeOptions{
+		MaxCalls: maxCalls,
+		Local:    local,
+		Auth:     auth,
+	})
+}
+
+// ServePairedWithOptions serves the local handset MCP session using opts.
+func ServePairedWithOptions(ctx context.Context, path, roots, endpoint, ca string, opts ServeOptions) error {
+	if err := opts.Auth.Validate(); err != nil {
 		return err
 	}
 	var release func()
@@ -353,7 +361,7 @@ func ServePairedWithHeightAndAuth(ctx context.Context, path, roots, endpoint, ca
 			release()
 		}
 	}()
-	return serveProviderWithRefreshAndAuth(ctx, func(ctx context.Context) (Config, string, time.Time, error) {
+	return serveProviderWithServeOptions(ctx, func(ctx context.Context) (Config, string, time.Time, error) {
 		if release == nil {
 			var err error
 			release, err = leaseProfile(path)
@@ -361,18 +369,18 @@ func ServePairedWithHeightAndAuth(ctx context.Context, path, roots, endpoint, ca
 				return Config{}, "", time.Time{}, err
 			}
 		}
-		if local != nil && local.Only {
+		if opts.Local != nil && opts.Local.Only {
 			if _, err := os.Lstat(path); err != nil {
 				return Config{}, "", time.Time{}, err
 			}
 			cfg, err := PublicProfile(path, roots, endpoint)
-			cfg.Local = local
+			cfg.Local = opts.Local
 			return cfg, "", time.Time{}, err
 		}
-		cfg, tok, exp, err := enrollWithExpiry(ctx, path, roots, endpoint, ca, auth, nil)
-		cfg.Local = local
+		cfg, tok, exp, err := enrollWithExpiry(ctx, path, roots, endpoint, ca, opts.Auth, nil)
+		cfg.Local = opts.Local
 		return cfg, tok, exp, err
 	}, func(ctx context.Context, cfg Config) (string, time.Time, error) {
-		return RefreshWithAuth(ctx, cfg, endpoint, ca, auth)
-	}, endpoint, ca, &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout}, height, maxCalls, auth, path)
+		return RefreshWithAuth(ctx, cfg, endpoint, ca, opts.Auth)
+	}, endpoint, ca, &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout}, opts, path)
 }

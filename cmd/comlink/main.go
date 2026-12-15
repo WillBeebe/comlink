@@ -16,6 +16,7 @@ import (
 
 	"github.com/WillBeebe/comlink/internal/admission"
 	"github.com/WillBeebe/comlink/internal/handset"
+	"github.com/WillBeebe/comlink/internal/nexumtools"
 )
 
 var version = "1.0.0"
@@ -29,6 +30,15 @@ func main() {
 		os.Exit(1)
 	}
 }
+func defaultMCPServeOptions(maxCalls int, local *handset.LocalConfig, height func() uint64, auth handset.TransportAuth) handset.ServeOptions {
+	return handset.ServeOptions{
+		MaxCalls: maxCalls,
+		Local:    local,
+		Auth:     auth,
+		Packs:    []handset.ToolPack{nexumtools.New(height)},
+	}
+}
+
 func emit(v any) error { return json.NewEncoder(os.Stdout).Encode(v) }
 func privateDir(dir string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -191,7 +201,7 @@ func run(args []string) error {
 		if *unixHeight {
 			height = func() uint64 { return uint64(time.Now().Unix()) }
 		}
-		return handset.ServePairedWithHeightAndAuth(ctx, *file, *roots, *endpoint, *ca, *maxCalls, local, height, auth)
+		return handset.ServePairedWithOptions(ctx, *file, *roots, *endpoint, *ca, defaultMCPServeOptions(*maxCalls, local, height, auth))
 	}
 	if err := auth.Validate(); err != nil {
 		return err
