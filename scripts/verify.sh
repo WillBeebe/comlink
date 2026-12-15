@@ -76,9 +76,29 @@ cp "$ROOT/exchange/comlink_switch" "$TMPBIN/comlink_switch"
 
 echo "==> [5/8] Go tests (-race, surfacing skips)"
 GO_LOG="$TMPBIN/go-test.log"
+INTEROP_BIN="${COMLINK_INTEROP_PREV_BIN:-}"
+if [ "$QUICK" -eq 0 ] && [ -z "$INTEROP_BIN" ] && [ "${COMLINK_INTEROP_ENABLE:-1}" != "0" ]; then
+  if git rev-parse --verify -q refs/tags/v1.0.0 >/dev/null 2>&1; then
+    echo "    (building v1.0.0 binary for cross-version interop check)"
+    mkdir -p "$TMPBIN/v1.0.0-src"
+    if git archive v1.0.0 | tar -x -C "$TMPBIN/v1.0.0-src"; then
+      if (cd "$TMPBIN/v1.0.0-src" && GOWORK=off GOPROXY=off GOFLAGS="-mod=readonly" go build -o "$TMPBIN/comlink-v1.0.0" ./cmd/comlink) 2>"$TMPBIN/interop-build.log"; then
+        INTEROP_BIN="$TMPBIN/comlink-v1.0.0"
+      elif [ "${COMLINK_INTEROP_ENABLE:-0}" = "1" ] && [ "${GOPROXY:-}" != "off" ] && (cd "$TMPBIN/v1.0.0-src" && GOWORK=off GOFLAGS="-mod=readonly" go build -o "$TMPBIN/comlink-v1.0.0" ./cmd/comlink) 2>>"$TMPBIN/interop-build.log"; then
+        INTEROP_BIN="$TMPBIN/comlink-v1.0.0"
+      else
+        echo "    (v1.0.0 interop binary unavailable offline; TestCrossVersionInterop will skip)"
+      fi
+    fi
+  else
+    echo "    (git tag v1.0.0 absent; TestCrossVersionInterop will skip unless COMLINK_INTEROP_PREV_BIN is set)"
+  fi
+fi
 if [ "$QUICK" -eq 1 ]; then
-  echo "    (--quick: running Go tests without COMLINK_TEST_SWITCH/COMLINK_TEST_CODEC)"
+  echo "    (--quick: running Go tests without COMLINK_TEST_SWITCH/COMLINK_TEST_CODEC or v1.0.0 build)"
   set +e
+  COMLINK_INTEROP_PREV_BIN="$INTEROP_BIN" \
+  COMLINK_INTEROP_ENABLE="${COMLINK_INTEROP_ENABLE:-0}" \
   GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go test -race -count=1 -v -timeout=5m ./cmd/... ./internal/... ./media ./decisions > "$GO_LOG" 2>&1
   go_rc=$?
   set -e
@@ -86,6 +106,8 @@ else
   set +e
   COMLINK_TEST_SWITCH="$TMPBIN/comlink_switch" \
   COMLINK_TEST_CODEC="$TMPBIN/comlink-exchange" \
+  COMLINK_INTEROP_PREV_BIN="$INTEROP_BIN" \
+  COMLINK_INTEROP_ENABLE=0 \
   GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" \
   go test -race -count=1 -v -timeout=10m ./cmd/... ./internal/... ./media ./decisions > "$GO_LOG" 2>&1
   go_rc=$?
