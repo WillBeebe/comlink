@@ -57,6 +57,23 @@ type liveCall struct {
 	Key     []byte
 	opMu    sync.Mutex
 	chunks  *ChunkAssembler
+	dc      *callDataChannel
+}
+
+func (c *liveCall) cleanupLocked() {
+	if c == nil {
+		return
+	}
+	clear(c.Key)
+	c.Private = nil
+	if c.chunks != nil {
+		c.chunks.Clear()
+		c.chunks = nil
+	}
+	if c.dc != nil {
+		c.dc.close()
+		c.dc = nil
+	}
 }
 
 // ConnectOptions configures optional handset behavior such as HTTP status
@@ -70,6 +87,7 @@ type ConnectOptions struct {
 	TokenExpiresAt   time.Time
 	TokenRefresh     func(context.Context) (token string, expiresAt time.Time, err error)
 	TransportAuth    TransportAuth
+	DataChannel      DataChannelOptions
 }
 
 // DataHandler processes a decrypted, reassembled payload received on an "agree"
@@ -105,21 +123,22 @@ type Event struct {
 	Text   string         `json:"text,omitempty"`
 }
 type Phone struct {
-	local        *localService
-	Config       Config
-	remote       *mcp.ClientSession
-	transport    *http.Transport
-	mu           sync.Mutex
-	operations   sync.Mutex
-	dialMu       sync.Mutex
-	maxCalls     int
-	calls        map[string]*liveCall
-	notify       func(Event)
-	dataHandlers []dataHandlerEntry
-	droppedData  atomic.Uint64
-	packetSubmit func(context.Context, string, string, string) (delivery.Envelope, error)
-	done         chan struct{}
-	disconnect   sync.Once
+	local           *localService
+	Config          Config
+	remote          *mcp.ClientSession
+	transport       *http.Transport
+	mu              sync.Mutex
+	operations      sync.Mutex
+	dialMu          sync.Mutex
+	maxCalls        int
+	dataChannelOpts DataChannelOptions
+	calls           map[string]*liveCall
+	notify          func(Event)
+	dataHandlers    []dataHandlerEntry
+	droppedData     atomic.Uint64
+	packetSubmit    func(context.Context, string, string, string) (delivery.Envelope, error)
+	done            chan struct{}
+	disconnect      sync.Once
 }
 
 type packetStatusKey struct{}
@@ -230,7 +249,7 @@ func ConnectWithOptions(ctx context.Context, cfg Config, endpoint, token, ca str
 			}
 		}
 	}
-	p := &Phone{Config: cfg, maxCalls: maxCalls, calls: map[string]*liveCall{}, notify: wrappedNotify, done: make(chan struct{})}
+	p := &Phone{Config: cfg, maxCalls: maxCalls, dataChannelOpts: opts.DataChannel.WithDefaults(), calls: map[string]*liveCall{}, notify: wrappedNotify, done: make(chan struct{})}
 	if cfg.Local != nil {
 		if e = p.prepareLocal(*cfg.Local); e != nil {
 			return nil, e
@@ -479,6 +498,51 @@ func (p *Phone) matchDataHandlerLocked(payload []byte) DataHandler {
 	return nil
 }
 
+func (p *Phone) matchDataHandler(payload []byte) DataHandler {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.matchDataHandlerLocked(payload)
+}
+
+// EnableBinaryDataChannel enables or disables capability-gated binary
+// data-channel v2 framing for call. All calls default to disabled (legacy v1
+// framing). Enabling is idempotent; disabling tears down any active v2 sender
+// and reassembler state and wakes blocked credit waiters.
+func (p *Phone) EnableBinaryDataChannel(call string, enabled bool) {
+	p.mu.Lock()
+	c := p.calls[call]
+	if c == nil {
+		p.mu.Unlock()
+		return
+	}
+	if enabled {
+		if c.dc == nil {
+			opts := p.dataChannelOpts.WithDefaults()
+			var dc *callDataChannel
+			dc = newCallDataChannel(call, opts, func(frame []byte) {
+				p.submitDataChannelControl(call, c, dc, frame)
+			})
+			c.dc = dc
+		}
+		p.mu.Unlock()
+		return
+	}
+	dc := c.dc
+	c.dc = nil
+	p.mu.Unlock()
+	if dc != nil {
+		dc.close()
+	}
+}
+
+// BinaryDataChannelEnabled reports whether binary data-channel v2 is enabled on call.
+func (p *Phone) BinaryDataChannelEnabled(call string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	c := p.calls[call]
+	return c != nil && c.dc != nil
+}
+
 // DroppedDataCount returns the atomic count of incoming "agree" payloads (and
 // prefix-matched legacy "say" data payloads) dropped because they were
 // malformed, unmatched by any registered HandleData prefix, or rejected by
@@ -576,12 +640,7 @@ func (p *Phone) dropCalls() []string {
 		if c.link != nil {
 			c.link.Close()
 		}
-		clear(c.Key)
-		c.Private = nil
-		if c.chunks != nil {
-			c.chunks.Clear()
-			c.chunks = nil
-		}
+		c.cleanupLocked()
 		ids = append(ids, id)
 		delete(p.calls, id)
 	}
@@ -890,10 +949,23 @@ func (p *Phone) submit(ctx context.Context, call, action, text string) (delivery
 	return p.ActSubmission(ctx, call, action, text)
 }
 
-// SendData sends a payload over an answered call on encrypted "agree" packets,
-// transparently splitting payloads > 60 KiB (up to 2 MiB) into content-addressed
-// comlink-agree-chunk-v1 frames while keeping <= 60 KiB payloads single-packet.
+// SendData sends a payload over an answered call on encrypted "agree" packets.
+// When binary data-channel v2 is disabled on call (the default), payloads
+// <= 60 KiB travel single-packet and payloads up to 2 MiB are split into legacy
+// comlink-agree-chunk-v1 frames. When EnableBinaryDataChannel(call, true) is
+// active, payloads are framed with binary data-channel v2 and receiver-driven
+// credit flow control.
 func (p *Phone) SendData(ctx context.Context, call string, payload []byte) (delivery.Envelope, error) {
+	p.mu.Lock()
+	c := p.calls[call]
+	var dc *callDataChannel
+	if c != nil {
+		dc = c.dc
+	}
+	p.mu.Unlock()
+	if dc != nil {
+		return p.sendDataV2(ctx, call, dc, payload)
+	}
 	frames, err := SplitForWire(payload)
 	if err != nil {
 		env := delivery.Local(delivery.NotSubmitted, call, 0, err)
@@ -906,6 +978,48 @@ func (p *Phone) SendData(ctx context.Context, call string, payload []byte) (deli
 		if sendErr != nil {
 			return env, sendErr
 		}
+	}
+	return last, nil
+}
+
+func (p *Phone) sendDataV2(ctx context.Context, call string, dc *callDataChannel, payload []byte) (delivery.Envelope, error) {
+	tid := NewDataChannelTransferID()
+	var last delivery.Envelope
+	var lastErr error
+	sentAny := false
+	err := dc.sender.Send(ctx, tid, payload, func(fctx context.Context, frame []byte) error {
+		select {
+		case <-dc.done:
+			return ErrDataChannelClosed
+		default:
+		}
+		env, sendErr := p.submit(fctx, call, "agree", string(frame))
+		last = env
+		if sendErr != nil {
+			lastErr = sendErr
+			return sendErr
+		}
+		sentAny = true
+		return nil
+	})
+	if err != nil {
+		var abortErr *DataChannelAbortError
+		if errors.As(err, &abortErr) {
+			env := delivery.Local(delivery.Refused, call, 0, abortErr)
+			return env, delivery.Wrap(env, abortErr)
+		}
+		if sentAny && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+			dc.queueAbort(tid, AbortCanceled, "sender canceled")
+		}
+		if lastErr != nil && errors.Is(err, lastErr) {
+			return last, lastErr
+		}
+		if errors.Is(err, ErrDataChannelClosed) {
+			env := delivery.Local(delivery.CallClosed, call, 0, err)
+			return env, delivery.Wrap(env, err)
+		}
+		env := delivery.Local(delivery.NotSubmitted, call, 0, err)
+		return env, delivery.Wrap(env, err)
 	}
 	return last, nil
 }
@@ -963,12 +1077,7 @@ func (p *Phone) BroadcastData(ctx context.Context, targets map[string][][]byte, 
 func (p *Phone) forget(id string, expected *liveCall) {
 	p.mu.Lock()
 	if c := p.calls[id]; c != nil && c == expected {
-		clear(c.Key)
-		c.Private = nil
-		if c.chunks != nil {
-			c.chunks.Clear()
-			c.chunks = nil
-		}
+		c.cleanupLocked()
 		delete(p.calls, id)
 	}
 	p.mu.Unlock()
@@ -995,12 +1104,7 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 	var e error
 	if event.Type == "closed" {
 		if c := p.calls[event.Call]; c != nil {
-			clear(c.Key)
-			c.Private = nil
-			if c.chunks != nil {
-				c.chunks.Clear()
-				c.chunks = nil
-			}
+			c.cleanupLocked()
 			delete(p.calls, event.Call)
 		}
 		p.mu.Unlock()
@@ -1014,6 +1118,9 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 	var dataPlain []byte
 	var dataSender nex.Public
 	var dataHandler DataHandler
+	var v2DC *callDataChannel
+	var v2Frame []byte
+	var v2Sender nex.Public
 	validType := event.Type == "ring" && packet.Type == "dial"
 	switch event.Type {
 	case "answer", "reject", "say", "agree", "hangup":
@@ -1060,7 +1167,16 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 					}
 					if packet.Type == "agree" {
 						event.Text = ""
-						if IsChunk(text) {
+						if IsDataChannelV2Frame(text) {
+							if c.dc == nil {
+								p.droppedData.Add(1)
+							} else {
+								v2DC = c.dc
+								v2Frame = text
+								text = nil
+								v2Sender = owner
+							}
+						} else if IsChunk(text) {
 							if c.chunks == nil {
 								c.chunks = NewChunkAssembler()
 							}
@@ -1096,12 +1212,7 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 						event.Text = string(text)
 					}
 				case "reject", "hangup":
-					clear(c.Key)
-					c.Private = nil
-					if c.chunks != nil {
-						c.chunks.Clear()
-						c.chunks = nil
-					}
+					c.cleanupLocked()
 					delete(p.calls, packet.Call)
 				}
 			}
@@ -1110,12 +1221,7 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 	closed := false
 	if e != nil {
 		if c := p.calls[packet.Call]; c != nil {
-			clear(c.Key)
-			c.Private = nil
-			if c.chunks != nil {
-				c.chunks.Clear()
-				c.chunks = nil
-			}
+			c.cleanupLocked()
 			delete(p.calls, packet.Call)
 			closed = true
 		}
@@ -1127,6 +1233,51 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 		} else if link.ack(packet) != nil {
 			link.Close()
 		}
+	}
+	if e == nil && v2DC != nil && v2Frame != nil {
+		func() {
+			defer clear(v2Frame)
+			frame, derr := DecodeDataFrame(v2Frame)
+			if derr != nil {
+				p.droppedData.Add(1)
+				return
+			}
+			switch frame.Kind {
+			case DataFrameCredit:
+				v2DC.sender.GrantCredit(frame.Credits)
+			case DataFrameAbort:
+				v2DC.sender.AbortTransfer(&DataChannelAbortError{
+					TransferID: frame.TransferID,
+					Code:       frame.AbortCode,
+					Reason:     frame.Reason,
+				})
+				if grant := v2DC.reassembler.Abort(frame.TransferID); grant > 0 {
+					v2DC.queueCredit(grant)
+				}
+			case DataFrameData:
+				res, ferr := v2DC.reassembler.Feed(frame)
+				if res.Abort != nil {
+					v2DC.queueAbort(res.TransferID, res.Abort.Code, res.Abort.Reason)
+				}
+				if res.CreditGrant > 0 {
+					v2DC.queueCredit(res.CreditGrant)
+				}
+				if ferr != nil {
+					p.droppedData.Add(1)
+					return
+				}
+				if res.Complete {
+					if h := p.matchDataHandler(res.Message); h != nil {
+						dataPlain = res.Message
+						dataSender = v2Sender
+						dataHandler = h
+					} else {
+						clear(res.Message)
+						p.droppedData.Add(1)
+					}
+				}
+			}
+		}()
 	}
 	skipNotify := packet.Type == "agree" && dataPlain == nil
 	if e == nil && dataPlain != nil {
