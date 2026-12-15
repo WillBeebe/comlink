@@ -8,9 +8,9 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/WillBeebe/comlink/internal/agreement"
 	"github.com/WillBeebe/comlink/internal/handset"
 	"github.com/WillBeebe/nexum/v3/nex"
+	"github.com/WillBeebe/nexum/v3/session"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -26,7 +26,7 @@ type Pack struct {
 	heightFn func() uint64
 
 	mu   sync.Mutex
-	sess *agreement.Session
+	sess *session.Session
 }
 
 var _ handset.ToolPack = (*Pack)(nil)
@@ -48,7 +48,7 @@ func (p *Pack) OnConnect(_ context.Context, phone *handset.Phone, cfg handset.Co
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if profile != "" && p.sess == nil {
-		sess, err := agreement.Open(profile, cfg.Identity, cfg.Credential.Number)
+		sess, err := session.Open(profile, cfg.Identity, cfg.Credential.Number)
 		if err != nil {
 			return err
 		}
@@ -78,16 +78,16 @@ func (p *Pack) OnClose() error {
 	return nil
 }
 
-func (p *Pack) session() *agreement.Session {
+func (p *Pack) session() *session.Session {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.sess
 }
 
-// AttachSession binds an existing agreement.Session to phone's incoming
+// AttachSession binds an existing session.Session to phone's incoming
 // comlink-agreement-v* data channel, emitting "agreement" events on verified
 // envelopes and dropping rejected payloads without closing the call.
-func AttachSession(phone *handset.Phone, sess *agreement.Session) {
+func AttachSession(phone *handset.Phone, sess *session.Session) {
 	if phone == nil {
 		return
 	}

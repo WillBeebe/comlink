@@ -15,13 +15,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/WillBeebe/comlink/internal/agreement"
 	"github.com/WillBeebe/comlink/internal/exchange"
 	"github.com/WillBeebe/comlink/internal/handset"
 	"github.com/WillBeebe/comlink/internal/nexumtools"
 
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/nex"
+	"github.com/WillBeebe/nexum/v3/session"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -201,7 +201,7 @@ func TestRealV2TermsWitnessAndPeerConvergence(t *testing.T) {
 	// 1. Open V2 3-party agreement on Call 1 (Initiator <-> Worker), naming Witness!
 	callIW1 := dialAndAnswer(initiator, worker)
 	taskID := nex.Hash("ollama-task-format-1")
-	terms := agreement.Terms{
+	terms := session.Terms{
 		Version:           nex.ProtocolVersionV2,
 		TaskID:            taskID,
 		Generation:        1,

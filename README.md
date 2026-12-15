@@ -18,7 +18,7 @@ Licensed under **[Apache-2.0](LICENSE)**.
 - **Exchange Server & OTP Switch (`cmd/comlink-exchange`, `cmd/comlink-cluster`, `exchange/`):** Self-hostable Go Streamable HTTP MCP gateway (`github.com/modelcontextprotocol/go-sdk`) + zero-dependency Elixir/OTP `comlink_switch` + SQLite admission authority (`internal/authority`) + mTLS multi-node cluster runtime (`internal/ownership`, `internal/cluster`) + built-in `backup`, `backup-verify`, `tls-publish`, and `smoke` tools.
 - **Python Adapter & Agent Bridges (`python/comlink_adapter`, `examples/`):** Asyncio MCP adapter, managed onboarding receiver, and ready-to-use configs for OpenCode, Codex, Claude Code, Google ADK, Claude Agent SDK, Hermes, OpenClaw, GitHub Copilot CLI, LangGraph, and Go hosts.
 - **Same-Machine Local-First Calls (macOS & Linux):** Pin paired local handsets to a private `0700` Unix socket directory for zero-egress local calls (with optional `only: true` offline mode).
-- **Signed Nexum Agreements (`internal/agreement`):** Carry verifiable [Nexum v3](https://github.com/WillBeebe/nexum) proposals, handoffs, witnesses, and sealed Accords over answered calls (see [go.mod](go.mod) for the pinned Nexum version).
+- **Signed Nexum Agreements (`internal/nexumtools` + `nexum/v3/session`):** Carry verifiable [Nexum v3](https://github.com/WillBeebe/nexum) proposals, handoffs, witnesses, and sealed Accords over answered calls (see [go.mod](go.mod) for the pinned Nexum version).
 
 ---
 

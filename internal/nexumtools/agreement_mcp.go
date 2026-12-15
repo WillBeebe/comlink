@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/WillBeebe/comlink/internal/agreement"
 	"github.com/WillBeebe/comlink/internal/delivery"
 	"github.com/WillBeebe/comlink/internal/handset"
 
 	"github.com/WillBeebe/nexum/v3/adapter"
 	"github.com/WillBeebe/nexum/v3/nex"
+	"github.com/WillBeebe/nexum/v3/session"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -69,24 +69,24 @@ var agreementOpenSchema = json.RawMessage(`{
 }`)
 
 type agreementToolResult struct {
-	Agreement         adapter.AuthenticatedResponse        `json:"agreement"`
-	Delivery          *delivery.Envelope                   `json:"delivery,omitempty"`
-	Phase             string                               `json:"phase,omitempty"`
-	WorkSucceeded     bool                                 `json:"work_succeeded"`
-	PeerEnvelopesSent int                                  `json:"peer_envelopes_sent,omitempty"`
-	PeerConvergence   map[string]agreement.PeerSyncSummary `json:"peer_convergence,omitempty"`
+	Agreement         adapter.AuthenticatedResponse      `json:"agreement"`
+	Delivery          *delivery.Envelope                 `json:"delivery,omitempty"`
+	Phase             string                             `json:"phase,omitempty"`
+	WorkSucceeded     bool                               `json:"work_succeeded"`
+	PeerEnvelopesSent int                                `json:"peer_envelopes_sent,omitempty"`
+	PeerConvergence   map[string]session.PeerSyncSummary `json:"peer_convergence,omitempty"`
 }
 
-func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), getSess func() *agreement.Session) {
+func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), getSess func() *session.Session) {
 	mcp.AddTool(server, &mcp.Tool{Name: "agreement_open", InputSchema: agreementOpenSchema, Description: "Create a two-party, three-party, or multi-witness (up to 8 witnesses) Protocol agreement with the peer on an answered call and send the spec. Work and evidence, not communication consent. Same nonce retries the identical spec; altered terms on the same nonce fail closed. Optional terms bind ProtocolVersionV2, task_id, generation, dissent_policy (record|block|block_fast), content-addressed specification/acceptance hashes, deadlines, and artifact slots."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
-		Call      string           `json:"call"`
-		Purpose   string           `json:"purpose"`
-		Outcome   string           `json:"outcome"`
-		Scope     string           `json:"scope"`
-		Nonce     string           `json:"nonce"`
-		Witness   *nex.Public      `json:"witness,omitempty"`
-		Witnesses []nex.Public     `json:"witnesses,omitempty"`
-		Terms     *agreement.Terms `json:"terms,omitempty"`
+		Call      string         `json:"call"`
+		Purpose   string         `json:"purpose"`
+		Outcome   string         `json:"outcome"`
+		Scope     string         `json:"scope"`
+		Nonce     string         `json:"nonce"`
+		Witness   *nex.Public    `json:"witness,omitempty"`
+		Witnesses []nex.Public   `json:"witnesses,omitempty"`
+		Terms     *session.Terms `json:"terms,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
 		if in.Witness != nil && len(in.Witnesses) > 0 {
 			return agreementFailed(in.Call, errors.New("specify witness or witnesses, not both"))
@@ -135,7 +135,7 @@ func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), g
 		if err != nil {
 			return agreementFailed(in.Call, err)
 		}
-		resp, raw, send, err := sess.Apply(agreement.ApplyInput{
+		resp, raw, send, err := sess.Apply(session.ApplyInput{
 			ProtocolID: in.ProtocolID, Request: in.Request, Action: in.Action, Destination: dest,
 			Outcome: in.Outcome, Stage: in.Stage, Reason: in.Reason, Dissent: in.Dissent,
 			Assessment: in.Assessment, Resolution: in.Resolution, Uncertainty: in.Uncertainty,
@@ -194,7 +194,7 @@ func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), g
 		}
 		return nil, out, nil
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "agreement_reconcile", Description: "Resend the original signed Nexum bytes after unknown, crash, or for a third-party witness joining an agreement. Does not call Prepare and does not replay say. Peer delivery requires an answered call. Omit request to reconcile both unresolved local items and un-converged remote peer envelopes."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
+	mcp.AddTool(server, &mcp.Tool{Name: "agreement_reconcile", Description: "Resend the original signed Nexum bytes after unknown, crash, or for a third-party witness joining an session. Does not call Prepare and does not replay say. Peer delivery requires an answered call. Omit request to reconcile both unresolved local items and un-converged remote peer envelopes."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
 		Call    string `json:"call,omitempty"`
 		Request string `json:"request,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
@@ -462,7 +462,7 @@ func v3ToolSchema(req []string, props map[string]map[string]any) json.RawMessage
 	return raw
 }
 
-func addV3AgreementTools(server *mcp.Server, get func() (*handset.Phone, error), getSess func() *agreement.Session) {
+func addV3AgreementTools(server *mcp.Server, get func() (*handset.Phone, error), getSess func() *session.Session) {
 	sendIfCall := func(ctx context.Context, p *handset.Phone, call string, raw []byte, out map[string]any) (*mcp.CallToolResult, any, error) {
 		if call == "" {
 			return nil, out, nil
@@ -496,7 +496,7 @@ func addV3AgreementTools(server *mcp.Server, get func() (*handset.Phone, error),
 		Spec nex.TwoPhaseSealedAccordSpec `json:"spec"`
 	}) (*mcp.CallToolResult, any, error) {
 		var p *handset.Phone
-		var sess *agreement.Session
+		var sess *session.Session
 		var err error
 		if in.Call != "" {
 			p, sess, _, _, err = agreementCall(get, getSess, in.Call)
@@ -525,7 +525,7 @@ func addV3AgreementTools(server *mcp.Server, get func() (*handset.Phone, error),
 		ProposedAt int64            `json:"proposed_at,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
 		var p *handset.Phone
-		var sess *agreement.Session
+		var sess *session.Session
 		var err error
 		if in.Call != "" {
 			p, sess, _, _, err = agreementCall(get, getSess, in.Call)
@@ -554,7 +554,7 @@ func addV3AgreementTools(server *mcp.Server, get func() (*handset.Phone, error),
 		Height   uint64            `json:"height"`
 	}) (*mcp.CallToolResult, any, error) {
 		var p *handset.Phone
-		var sess *agreement.Session
+		var sess *session.Session
 		var err error
 		if in.Call != "" {
 			p, sess, _, _, err = agreementCall(get, getSess, in.Call)
@@ -581,7 +581,7 @@ func addV3AgreementTools(server *mcp.Server, get func() (*handset.Phone, error),
 		FreezeTimestamp int64  `json:"freeze_timestamp,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
 		var p *handset.Phone
-		var sess *agreement.Session
+		var sess *session.Session
 		var err error
 		if in.Call != "" {
 			p, sess, _, _, err = agreementCall(get, getSess, in.Call)
@@ -612,7 +612,7 @@ func addV3AgreementTools(server *mcp.Server, get func() (*handset.Phone, error),
 		CastAt        int64                         `json:"cast_at,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
 		var p *handset.Phone
-		var sess *agreement.Session
+		var sess *session.Session
 		var err error
 		if in.Call != "" {
 			p, sess, _, _, err = agreementCall(get, getSess, in.Call)
@@ -643,7 +643,7 @@ func addV3AgreementTools(server *mcp.Server, get func() (*handset.Phone, error),
 		Partial         *nex.TwoPhaseThresholdPartialDecryption `json:"partial,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
 		var p *handset.Phone
-		var sess *agreement.Session
+		var sess *session.Session
 		var err error
 		if in.Call != "" {
 			p, sess, _, _, err = agreementCall(get, getSess, in.Call)
@@ -697,7 +697,7 @@ func addV3AgreementTools(server *mcp.Server, get func() (*handset.Phone, error),
 		TalliedAt         int64                        `json:"tallied_at,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
 		var p *handset.Phone
-		var sess *agreement.Session
+		var sess *session.Session
 		var err error
 		if in.Call != "" {
 			p, sess, _, _, err = agreementCall(get, getSess, in.Call)
@@ -756,7 +756,7 @@ func addV3AgreementTools(server *mcp.Server, get func() (*handset.Phone, error),
 		Participants []nex.Public             `json:"participants,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
 		var p *handset.Phone
-		var sess *agreement.Session
+		var sess *session.Session
 		var err error
 		participants := in.Participants
 		if in.Call != "" {
@@ -790,7 +790,7 @@ func addV3AgreementTools(server *mcp.Server, get func() (*handset.Phone, error),
 		Participants []nex.Public            `json:"participants,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
 		var p *handset.Phone
-		var sess *agreement.Session
+		var sess *session.Session
 		var err error
 		participants := in.Participants
 		if in.Call != "" {
@@ -813,7 +813,7 @@ func addV3AgreementTools(server *mcp.Server, get func() (*handset.Phone, error),
 	})
 }
 
-func fillAgreementView(sess *agreement.Session, protocolID string, out *agreementToolResult) {
+func fillAgreementView(sess *session.Session, protocolID string, out *agreementToolResult) {
 	if protocolID == "" {
 		return
 	}
@@ -826,12 +826,12 @@ func fillAgreementView(sess *agreement.Session, protocolID string, out *agreemen
 	}
 }
 
-func agreementSession(get func() (*handset.Phone, error), getSess func() *agreement.Session) (*handset.Phone, *agreement.Session, error) {
+func agreementSession(get func() (*handset.Phone, error), getSess func() *session.Session) (*handset.Phone, *session.Session, error) {
 	p, err := get()
 	if err != nil {
 		return nil, nil, err
 	}
-	var sess *agreement.Session
+	var sess *session.Session
 	if getSess != nil {
 		sess = getSess()
 	}
@@ -841,7 +841,7 @@ func agreementSession(get func() (*handset.Phone, error), getSess func() *agreem
 	return p, sess, nil
 }
 
-func agreementCall(get func() (*handset.Phone, error), getSess func() *agreement.Session, call string) (*handset.Phone, *agreement.Session, nex.Public, string, error) {
+func agreementCall(get func() (*handset.Phone, error), getSess func() *session.Session, call string) (*handset.Phone, *session.Session, nex.Public, string, error) {
 	p, sess, err := agreementSession(get, getSess)
 	if err != nil {
 		return nil, nil, nex.Public{}, "", err

@@ -25,7 +25,6 @@ import (
 	"time"
 
 	"github.com/WillBeebe/comlink/internal/admission"
-	"github.com/WillBeebe/comlink/internal/agreement"
 	"github.com/WillBeebe/comlink/internal/delivery"
 	"github.com/WillBeebe/comlink/internal/handset"
 	"github.com/WillBeebe/comlink/internal/introduction"
@@ -33,6 +32,7 @@ import (
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/identity"
 	"github.com/WillBeebe/nexum/v3/nex"
+	"github.com/WillBeebe/nexum/v3/session"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -569,7 +569,7 @@ func TestCrossVersionInterop(t *testing.T) {
 				Phase string `json:"phase"`
 				Head  string `json:"head"`
 			} `json:"view"`
-			PeerConvergence map[string]agreement.PeerSyncSummary `json:"peer_convergence"`
+			PeerConvergence map[string]session.PeerSyncSummary `json:"peer_convergence"`
 		}
 		var hv, pv agViewResp
 		if err := json.Unmarshal(head.call(t, ctx, "agreement_view", map[string]any{"protocol_id": pid}, false), &hv); err != nil {
@@ -644,7 +644,7 @@ func TestCrossVersionInterop(t *testing.T) {
 		headCancel()
 		<-headDone
 
-		prevSess, err := agreement.Open(prevProfile, prevID, prevReg.Number)
+		prevSess, err := session.Open(prevProfile, prevID, prevReg.Number)
 		if err != nil {
 			t.Fatalf("open prev agreement store: %v", err)
 		}
@@ -652,7 +652,7 @@ func TestCrossVersionInterop(t *testing.T) {
 		if err != nil || gotOnPrev.SealedRootDigest != headRoot {
 			t.Fatalf("prev stored chunked report mismatch: root=%q want=%q err=%v", gotOnPrev.SealedRootDigest, headRoot, err)
 		}
-		headSess, err := agreement.Open(headProfile, headID, headReg.Number)
+		headSess, err := session.Open(headProfile, headID, headReg.Number)
 		if err != nil {
 			t.Fatalf("open head agreement store: %v", err)
 		}

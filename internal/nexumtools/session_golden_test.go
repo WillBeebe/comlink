@@ -1,4 +1,4 @@
-package agreement
+package nexumtools_test
 
 import (
 	"bytes"
@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/WillBeebe/nexum/v3/adapter"
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/nex"
+	"github.com/WillBeebe/nexum/v3/session"
 )
 
 const (
@@ -85,7 +87,7 @@ func sha256Hex(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func openGoldenSession(t *testing.T, dir, keyLabel, tenant string, id nex.Identity, heightFn func() uint64) (*Session, string) {
+func openGoldenSession(t *testing.T, dir, keyLabel, tenant string, id nex.Identity, heightFn func() uint64) (*session.Session, string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -94,7 +96,7 @@ func openGoldenSession(t *testing.T, dir, keyLabel, tenant string, id nex.Identi
 	if err := os.WriteFile(profile+".agreement-key", goldenStorageKey(keyLabel), 0600); err != nil {
 		t.Fatal(err)
 	}
-	sess, err := Open(profile, id, tenant)
+	sess, err := session.Open(profile, id, tenant)
 	if err != nil {
 		t.Fatalf("Open(%s): %v", profile, err)
 	}
@@ -121,7 +123,7 @@ func generateGoldenV1(t *testing.T) goldenArtifacts {
 	chunkSender, _ := openGoldenSession(t, filepath.Join(workDir, "chunk-store"), "chunk", goldenTenantChunk, aliceID, getHeight)
 
 	envs := map[string][]byte{}
-	mustAck := func(name string, to *Session, raw []byte, from nex.Public) []byte {
+	mustAck := func(name string, to *session.Session, raw []byte, from nex.Public) []byte {
 		t.Helper()
 		ack, isAck, err := to.IncomingWithAck(raw, from)
 		if err != nil || isAck || len(ack) == 0 {
@@ -129,7 +131,7 @@ func generateGoldenV1(t *testing.T) goldenArtifacts {
 		}
 		return ack
 	}
-	mustFeedAck := func(name string, to *Session, ack []byte, from nex.Public) {
+	mustFeedAck := func(name string, to *session.Session, ack []byte, from nex.Public) {
 		t.Helper()
 		if _, isAck, err := to.IncomingWithAck(ack, from); err != nil || !isAck {
 			t.Fatalf("%s: IncomingWithAck(ack) isAck=%v err=%v", name, isAck, err)
@@ -144,7 +146,7 @@ func generateGoldenV1(t *testing.T) goldenArtifacts {
 	v1OpenAck := mustAck("v1-open", bob, v1Open, alicePub)
 	mustFeedAck("v1-open-ack", alice, v1OpenAck, bobPub)
 
-	_, v1Admit, send, err := alice.Apply(ApplyInput{
+	_, v1Admit, send, err := alice.Apply(session.ApplyInput{
 		ProtocolID:  v1OpenResp.AgreementID,
 		Request:     "v1-alice-admit",
 		Action:      "admit",
@@ -174,7 +176,7 @@ func generateGoldenV1(t *testing.T) goldenArtifacts {
 	mustFeedAck("v2-open-ack", alice, v2OpenAck, bobPub)
 
 	height = 2
-	_, v2Admit, send, err := alice.Apply(ApplyInput{
+	_, v2Admit, send, err := alice.Apply(session.ApplyInput{
 		ProtocolID:  v2OpenResp.AgreementID,
 		Request:     "v2-alice-admit",
 		Action:      "admit",
@@ -509,8 +511,8 @@ func TestGoldenV1EnvelopesAndStore(t *testing.T) {
 		if !bytes.HasPrefix(committed[name], []byte(pref)) {
 			t.Fatalf("%s missing prefix %q", name, pref)
 		}
-		if _, err := decode(committed[name]); err != nil {
-			t.Fatalf("decode(%s): %v", name, err)
+		if !session.IsEnvelope(committed[name]) {
+			t.Fatalf("session.IsEnvelope(%s) = false, want true", name)
 		}
 	}
 
@@ -596,7 +598,7 @@ func TestGoldenV1EnvelopesAndStore(t *testing.T) {
 	storeWork := filepath.Join(t.TempDir(), "alice-reopen")
 	copyTree(t, storeSrc, storeWork, 0700, 0600)
 	var aliceHeight uint64 = 10
-	alice, _ := openGoldenSession(t, storeWork, "alice", goldenTenantAlice, aliceID, func() uint64 { return aliceHeight })
+	alice, aliceProfile := openGoldenSession(t, storeWork, "alice", goldenTenantAlice, aliceID, func() uint64 { return aliceHeight })
 
 	v1View, _, err := alice.View(want.ProtocolV1ID)
 	if err != nil || v1View.Head != want.ProtocolV1Head || v1View.Phase != "admission" || len(v1View.Admitted) != 1 {
@@ -631,7 +633,11 @@ func TestGoldenV1EnvelopesAndStore(t *testing.T) {
 		t.Fatalf("v2 convergence after golden ack = %+v err=%v", v2ConvAfter, err)
 	}
 
-	rec, err := alice.box.Get(goldenTenantAlice, "v1-alice-admit")
+	outbox, err := adapter.OpenOutbox(aliceProfile+".outbox", goldenStorageKey("alice"))
+	if err != nil {
+		t.Fatalf("OpenOutbox: %v", err)
+	}
+	rec, err := outbox.Get(goldenTenantAlice, "v1-alice-admit")
 	if err != nil || rec.Status != adapter.StatusResolved {
 		t.Fatalf("outbox v1-alice-admit = %+v err=%v", rec, err)
 	}
@@ -651,5 +657,167 @@ func TestGoldenV1EnvelopesAndStore(t *testing.T) {
 	streamRec, err := alice.GetStreamingReport(want.StreamingTaskID)
 	if err != nil || streamRec.SealedRootDigest != want.StreamingRoot {
 		t.Fatalf("reopened StreamingReport root=%q err=%v", streamRec.SealedRootDigest, err)
+	}
+}
+
+func TestSessionWireGolden(t *testing.T) {
+	if handset.ChunkMagic != "comlink-agree-chunk-v1\n" {
+		t.Fatalf("handset.ChunkMagic = %q, want %q", handset.ChunkMagic, "comlink-agree-chunk-v1\n")
+	}
+	for _, prefix := range []string{"comlink-agreement-v1\n", "comlink-agreement-v2\n", "comlink-agreement-v3\n"} {
+		if !session.IsEnvelope([]byte(prefix + "{}")) {
+			t.Errorf("session.IsEnvelope(%q) = false, want true", prefix)
+		}
+	}
+	if session.IsEnvelope([]byte("github.com/WillBeebe/comlink-agreement-v1\n{}")) {
+		t.Error("session.IsEnvelope unexpectedly accepted legacy-prefixed input")
+	}
+	if !handset.IsChunk([]byte("comlink-agree-chunk-v1\n{}")) {
+		t.Error("handset.IsChunk(comlink-agree-chunk-v1\\n{}) = false, want true")
+	}
+
+	aliceID, alicePub := goldenTestIdentity(t, "wire-alice")
+	bobID, bobPub := goldenTestIdentity(t, "wire-bob")
+	_, revPub := goldenTestIdentity(t, "wire-rev")
+	_, decPub := goldenTestIdentity(t, "wire-dec")
+
+	dir := t.TempDir()
+	alice, err := session.Open(filepath.Join(dir, "alice"), aliceID, "wire-golden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := session.Open(filepath.Join(dir, "bob"), bobID, "wire-golden")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// v1 open + comlink-agreement-ack/v1 ack signature domain check.
+	_, openV1, err := alice.OpenAgreement(bobPub, "pin wire", "pinned", "wire/golden", "wg-nonce-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(openV1, []byte("comlink-agreement-v1\n")) {
+		t.Fatalf("openV1 prefix = %q, want %q", openV1[:min(len(openV1), 24)], "comlink-agreement-v1\n")
+	}
+	ackV1, _, err := bob.IncomingWithAck(openV1, alicePub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(ackV1, []byte("comlink-agreement-v1\n")) {
+		t.Fatalf("ackV1 prefix = %q, want %q", ackV1[:min(len(ackV1), 24)], "comlink-agreement-v1\n")
+	}
+	var decodedAck session.Envelope
+	if err := json.Unmarshal(ackV1[len("comlink-agreement-v1\n"):], &decodedAck); err != nil || decodedAck.Ack == nil {
+		t.Fatalf("unmarshal(ackV1) err=%v ack=%v", err, decodedAck.Ack)
+	}
+	if err := nex.Verify(bobPub, "comlink-agreement-ack/v1", *decodedAck.Ack, decodedAck.AckSignature); err != nil {
+		t.Fatalf("ack signature failed canonical domain comlink-agreement-ack/v1: %v", err)
+	}
+	if err := nex.Verify(bobPub, "github.com/WillBeebe/comlink-agreement-ack/v1", *decodedAck.Ack, decodedAck.AckSignature); err == nil {
+		t.Fatal("ack signature unexpectedly verified under legacy domain")
+	}
+
+	// v2 accord envelope prefix.
+	accSpec := nex.AccordSpec{
+		Version:      nex.AccordVersion,
+		Nonce:        "wg-acc-1",
+		Purpose:      "pin v2 wire",
+		Scope:        "wire/golden",
+		PolicyHash:   nex.Hash("policy"),
+		Participants: []nex.Public{alicePub, bobPub},
+		Roles: []nex.AccordRoleGrant{
+			{ID: "r-a", Actor: alicePub.ID(), Scope: "wire/golden", Permissions: []nex.AccordPermission{nex.AccordPermitVote, nex.AccordPermitResolve}, Weight: 1, ExpiresAtHeight: 40, LimitsHash: nex.Hash("l")},
+			{ID: "r-b", Actor: bobPub.ID(), Scope: "wire/golden", Permissions: []nex.AccordPermission{nex.AccordPermitVote}, Weight: 1, ExpiresAtHeight: 40, LimitsHash: nex.Hash("l")},
+		},
+		Options: []nex.AccordOption{
+			{ID: "opt-a", Title: "A", Priority: 1, Binding: nex.OptionBinding{Kind: nex.BindingDisposition, Disposition: "continue", ActionHash: nex.Hash("a"), ParametersHash: nex.Hash("pa")}},
+			{ID: "opt-b", Title: "B", Priority: 2, Binding: nex.OptionBinding{Kind: nex.BindingDisposition, Disposition: "hold", ActionHash: nex.Hash("b"), ParametersHash: nex.Hash("pb")}},
+		},
+		VoteByHeight:    30,
+		ResolveByHeight: 40,
+		Rules: nex.DecisionRules{
+			BallotMode:             nex.BallotSingleChoice,
+			BallotPrivacy:          nex.BallotPrivacyPublic,
+			MinParticipationCount:  1,
+			MinParticipationWeight: 1,
+			MinApprovalCount:       1,
+			MinApprovalWeight:      1,
+			Veto:                   nex.VetoPolicy{Mode: nex.VetoDisabled},
+			TieBreak:               nex.TieBreakDeadlock,
+		},
+		MaxEvents: 16,
+	}
+	_, openV2, err := alice.OpenAccord(accSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(openV2, []byte("comlink-agreement-v2\n")) {
+		t.Fatalf("openV2 prefix = %q, want %q", openV2[:min(len(openV2), 24)], "comlink-agreement-v2\n")
+	}
+
+	// v3 CausalSoD prefix and canonical domain "comlink-causal-sod/v3".
+	bundle := nex.CausalSoDProofBundle{
+		Actors: []nex.ActorIdentity{
+			{ID: alicePub.ID(), PubKey: alicePub.Signing, ModelFamily: "gemini", ConvID: "c-w", ForkRootConvID: "c-w"},
+			{ID: revPub.ID(), PubKey: revPub.Signing, ModelFamily: "anthropic", ConvID: "c-r", ForkRootConvID: "c-r"},
+			{ID: decPub.ID(), PubKey: decPub.Signing, ModelFamily: "openai", ConvID: "c-d", ForkRootConvID: "c-d", IsCoordinator: true},
+		},
+		Stages: []nex.StageArtifactEvent{
+			{StageID: "s-1", Generation: 1, WorkerID: alicePub.ID(), Reviewers: []string{revPub.ID()}, Deciders: []string{decPub.ID()}, ArtifactLineageID: "art-1"},
+		},
+		Policy: nex.CausalSoDPolicy{RequireCrossFamilyAllStages: true},
+	}
+	rec, sodEnv, err := alice.VerifyAndStoreCausalSoD("wg-sod-1", bundle, []nex.Public{alicePub, bobPub})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(sodEnv, []byte("comlink-agreement-v3\n")) {
+		t.Fatalf("sodEnv prefix = %q, want %q", sodEnv[:min(len(sodEnv), 24)], "comlink-agreement-v3\n")
+	}
+	rawBundle, err := json.Marshal(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sha256.New()
+	h.Write([]byte("comlink-causal-sod/v3\x00"))
+	h.Write(rawBundle)
+	wantDigest := hex.EncodeToString(h.Sum(nil))
+	if rec.Digest != wantDigest {
+		t.Fatalf("CausalSoD digest = %s, want %s (domain comlink-causal-sod/v3)", rec.Digest, wantDigest)
+	}
+	if _, _, err := bob.IncomingWithAck(sodEnv, alicePub); err != nil {
+		t.Fatalf("bob.IncomingWithAck(sodEnv): %v", err)
+	}
+	lh := sha256.New()
+	lh.Write([]byte("github.com/WillBeebe/comlink-causal-sod/v3\x00"))
+	lh.Write(rawBundle)
+	badBody, err := json.Marshal(session.Envelope{
+		Version:     3,
+		Kind:        "causal_sod",
+		ProtocolID:  "wg-sod-bad",
+		CausalSoD:   &bundle,
+		Sender:      alicePub,
+		CommandHash: hex.EncodeToString(lh.Sum(nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	badEnv := append([]byte("comlink-agreement-v3\n"), badBody...)
+	if _, _, err := bob.IncomingWithAck(badEnv, alicePub); !errors.Is(err, adapter.ErrForeign) {
+		t.Fatalf("mismatched causal-sod domain hash err = %v, want ErrForeign", err)
+	}
+
+	// Chunk prefix from SplitForWire on >60 KiB payload.
+	frames, err := handset.SplitForWire(bytes.Repeat([]byte("x"), handset.SinglePacketMaxBytes+1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(frames) != 2 {
+		t.Fatalf("len(frames) = %d, want 2", len(frames))
+	}
+	for i, f := range frames {
+		if !bytes.HasPrefix(f, []byte("comlink-agree-chunk-v1\n")) {
+			t.Fatalf("chunk %d prefix = %q, want %q", i, f[:min(len(f), 26)], "comlink-agree-chunk-v1\n")
+		}
 	}
 }

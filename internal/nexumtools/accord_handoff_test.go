@@ -1,4 +1,4 @@
-package agreement
+package nexumtools_test
 
 import (
 	"bytes"
@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/WillBeebe/nexum/v3/nex"
+	"github.com/WillBeebe/nexum/v3/session"
 )
 
 func TestMultiWitnessBlockFastAccordAndHandoffSession(t *testing.T) {
@@ -20,24 +21,24 @@ func TestMultiWitnessBlockFastAccordAndHandoffSession(t *testing.T) {
 	w2Pub, _ := wit2ID.Public()
 
 	h := uint64(2)
-	sCoord, err := Open(filepath.Join(dir, "coord.json"), coordID, "coord")
+	sCoord, err := session.Open(filepath.Join(dir, "coord.json"), coordID, "coord")
 	if err != nil {
 		t.Fatal(err)
 	}
 	sCoord.SetHeight(func() uint64 { return h })
-	sWorker, err := Open(filepath.Join(dir, "worker.json"), workerID, "worker")
+	sWorker, err := session.Open(filepath.Join(dir, "worker.json"), workerID, "worker")
 	if err != nil {
 		t.Fatal(err)
 	}
 	sWorker.SetHeight(func() uint64 { return h })
-	sWit1, err := Open(filepath.Join(dir, "wit1.json"), wit1ID, "wit1")
+	sWit1, err := session.Open(filepath.Join(dir, "wit1.json"), wit1ID, "wit1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	sWit1.SetHeight(func() uint64 { return h })
 
 	// 1. Multi-witness (2 witnesses) + block_fast protocol open & propagation.
-	terms := &Terms{
+	terms := &session.Terms{
 		Version:          nex.ProtocolVersionV2,
 		DissentPolicy:    "block_fast",
 		WorkByHeight:     20,

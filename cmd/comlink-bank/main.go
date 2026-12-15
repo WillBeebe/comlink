@@ -25,13 +25,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/WillBeebe/comlink/internal/agreement"
 	"github.com/WillBeebe/comlink/internal/exchange"
 	"github.com/WillBeebe/comlink/internal/handset"
 	"github.com/WillBeebe/comlink/internal/nexumtools"
 
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/nex"
+	"github.com/WillBeebe/nexum/v3/session"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -607,7 +607,7 @@ func main() {
 			http.Error(w, "unknown agent_id", http.StatusNotFound)
 			return
 		}
-		sess, err := agreement.Open(slot.profilePath, slot.cfg.Identity, slot.number)
+		sess, err := session.Open(slot.profilePath, slot.cfg.Identity, slot.number)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

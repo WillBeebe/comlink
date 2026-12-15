@@ -8,12 +8,12 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/WillBeebe/comlink/internal/agreement"
 	"github.com/WillBeebe/comlink/internal/delivery"
 	"github.com/WillBeebe/comlink/internal/handset"
 	"github.com/WillBeebe/comlink/internal/nexumtools"
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/nex"
+	"github.com/WillBeebe/nexum/v3/session"
 )
 
 func TestMultiCallConcurrencyBroadcastAndChunkedAgree(t *testing.T) {
@@ -29,7 +29,7 @@ func TestMultiCallConcurrencyBroadcastAndChunkedAgree(t *testing.T) {
 	// Build 1 coordinator handset with maxCalls=4 and 3 peer handsets (worker + 2 witnesses)
 	// wired via in-memory authenticated packet delivery to exercise real circuit.Seal/Unseal,
 	// parallel BroadcastData, multi-witness block_fast, and >64 KiB agree chunking under -race.
-	makePhone := func(name string, maxCalls int) (*handset.Phone, *agreement.Session, chan handset.Event) {
+	makePhone := func(name string, maxCalls int) (*handset.Phone, *session.Session, chan handset.Event) {
 		id, err := circuit.NewIdentity()
 		if err != nil {
 			t.Fatal(err)
@@ -42,7 +42,7 @@ func TestMultiCallConcurrencyBroadcastAndChunkedAgree(t *testing.T) {
 		}
 		evCh := make(chan handset.Event, 64)
 		p := handset.NewTestPhone(handset.Config{Identity: id, Credential: cred}, maxCalls, func(e handset.Event) { evCh <- e })
-		sess, err := agreement.Open(filepath.Join(dir, name+".json"), id, num)
+		sess, err := session.Open(filepath.Join(dir, name+".json"), id, num)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,7 +119,7 @@ func TestMultiCallConcurrencyBroadcastAndChunkedAgree(t *testing.T) {
 	resp, openRaw, err := coordSess.OpenMultiWitnessTerms(
 		wPub, []nex.Public{w1Pub, w2Pub},
 		"federated multi-witness", "verified output", "swarm/fed", "fed-1",
-		&agreement.Terms{Version: nex.ProtocolVersionV2, DissentPolicy: "block_fast"},
+		&session.Terms{Version: nex.ProtocolVersionV2, DissentPolicy: "block_fast"},
 	)
 	if err != nil {
 		t.Fatalf("OpenMultiWitnessTerms: %v", err)

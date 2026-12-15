@@ -41,7 +41,7 @@ func deterministicCircuitIdentity(t *testing.T, label string) (circuit.Identity,
 
 func TestWireGoldenDomainPrefixesAndActionCards(t *testing.T) {
 	// 1. Exported canonical domain prefixes & action-card / chunk wire prefixes.
-	//    (The unexported agreement constants live in internal/agreement/wire_golden_test.go;
+	//    (The agreement session wire constants live in internal/nexumtools/session_golden_test.go;
 	//    the unexported comlink/owner-permit/v1 prefix lives in internal/ownership/wire_golden_test.go.)
 	checks := []struct {
 		name string

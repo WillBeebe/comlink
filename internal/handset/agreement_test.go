@@ -8,21 +8,21 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/WillBeebe/comlink/internal/agreement"
 	"github.com/WillBeebe/comlink/internal/delivery"
 	"github.com/WillBeebe/comlink/internal/handset"
 	"github.com/WillBeebe/comlink/internal/nexumtools"
+	"github.com/WillBeebe/nexum/v3/session"
 )
 
 func TestReceiveSpeechStaysSpeechAndAgreementHasEmptyText(t *testing.T) {
 	r := handset.NewTestReceiveRig(t, true)
 	profile := filepath.Join(t.TempDir(), "handset.json")
-	sess, err := agreement.Open(profile, r.Callee.Config.Identity, r.Callee.Config.Credential.Number)
+	sess, err := session.Open(profile, r.Callee.Config.Identity, r.Callee.Config.Credential.Number)
 	if err != nil {
 		t.Fatal(err)
 	}
 	nexumtools.AttachSession(r.Callee, sess)
-	callerSess, err := agreement.Open(filepath.Join(t.TempDir(), "caller.json"), r.Caller.Config.Identity, r.Caller.Config.Credential.Number)
+	callerSess, err := session.Open(filepath.Join(t.TempDir(), "caller.json"), r.Caller.Config.Identity, r.Caller.Config.Credential.Number)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestAgreementReconcileResendsStoredBytesAfterUnknown(t *testing.T) {
 		return delivery.Accepted(call, uint64(len(said))), nil
 	})
 	profile := filepath.Join(t.TempDir(), "handset.json")
-	sess, err := agreement.Open(profile, r.Caller.Config.Identity, r.Caller.Config.Credential.Number)
+	sess, err := session.Open(profile, r.Caller.Config.Identity, r.Caller.Config.Credential.Number)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestAgreementReconcileResendsStoredBytesAfterUnknown(t *testing.T) {
 	if env, err := r.Caller.SendData(context.Background(), r.CallID, raw); env.Outcome != delivery.Unknown {
 		t.Fatalf("open delivery %s err %v", env.Outcome, err)
 	}
-	resp, signed, send, err := sess.Apply(agreement.ApplyInput{ProtocolID: protocolID(t, raw), Request: "a-admit", Action: "admit", Destination: dest})
+	resp, signed, send, err := sess.Apply(session.ApplyInput{ProtocolID: protocolID(t, raw), Request: "a-admit", Action: "admit", Destination: dest})
 	if err != nil || !send {
 		t.Fatalf("apply %+v send %v err %v", resp, send, err)
 	}

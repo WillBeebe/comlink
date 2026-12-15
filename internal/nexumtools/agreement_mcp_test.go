@@ -15,12 +15,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/WillBeebe/comlink/internal/agreement"
 	"github.com/WillBeebe/comlink/internal/delivery"
 	"github.com/WillBeebe/comlink/internal/handset"
 	"github.com/WillBeebe/nexum/v3/adapter"
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/nex"
+	"github.com/WillBeebe/nexum/v3/session"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -427,7 +427,7 @@ func TestV3MCPToolsOfflineAndEndToEndCircuit(t *testing.T) {
 	waitEvent(bob, "agreement")
 
 	var viewOut struct {
-		View agreement.TwoPhaseAccordView `json:"view"`
+		View session.TwoPhaseAccordView `json:"view"`
 	}
 	if err := json.Unmarshal(callTool(bob, "twophase_view", map[string]any{"accord_id": "mcp-tp-single"}, false), &viewOut); err != nil {
 		t.Fatal(err)
@@ -521,7 +521,7 @@ func TestV3MCPToolsOfflineAndEndToEndCircuit(t *testing.T) {
 	waitEvent(bob, "agreement")
 
 	var tViewOut struct {
-		View agreement.TwoPhaseAccordView `json:"view"`
+		View session.TwoPhaseAccordView `json:"view"`
 	}
 	if err := json.Unmarshal(callTool(bob, "twophase_view", map[string]any{"accord_id": "mcp-tp-thresh"}, false), &tViewOut); err != nil {
 		t.Fatal(err)
