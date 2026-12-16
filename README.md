@@ -86,6 +86,13 @@ The [Go decisions package](decisions/README.md) transfers signed Nexum decision
 nodes over an accepted call. A receiving peer checks its own author pins and
 approved node list before merging the whole batch into a local replica.
 
+## Durable obligations
+
+The [Go obligations package](obligations/README.md) sends signed responsibilities
+over an encrypted call. A peer verifies the approved history against its local
+ledger and commits it before acknowledging. Priority, breaches, costs and repairs
+survive a restart or a handoff to another process.
+
 ## Full-duplex audio
 
 The [Go media package](media/README.md) carries independent signed Nexum
