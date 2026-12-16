@@ -626,7 +626,7 @@ func TestDoctorJSONWireDomainsAndProxyAuthBooleans(t *testing.T) {
 	})
 }
 
-func TestDefaultMCPServeOptionsExposesAll31Tools(t *testing.T) {
+func TestDefaultMCPServeOptionsExposesAll32Tools(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	profile := filepath.Join(t.TempDir(), "handset.json")
@@ -655,7 +655,7 @@ func TestDefaultMCPServeOptionsExposesAll31Tools(t *testing.T) {
 	_ = cs.Close()
 	cancel()
 	<-done
-	if len(res.Tools) != 31 {
-		t.Fatalf("default comlink MCP server exposed %d tools, want 31", len(res.Tools))
+	if len(res.Tools) != 32 {
+		t.Fatalf("default comlink MCP server exposed %d tools, want 32", len(res.Tools))
 	}
 }

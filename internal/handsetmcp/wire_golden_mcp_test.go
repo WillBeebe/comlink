@@ -96,6 +96,7 @@ func TestWireGoldenMCPToolsList(t *testing.T) {
 		"contacts_save",
 		"dial",
 		"handoff_send",
+		"handoff_verify",
 		"hangup",
 		"my_number",
 		"register",
@@ -113,8 +114,8 @@ func TestWireGoldenMCPToolsList(t *testing.T) {
 		"update_profile",
 		"whois",
 	}
-	if len(want) != 31 {
-		t.Fatalf("internal bug: len(want) = %d, want 31", len(want))
+	if len(want) != 32 {
+		t.Fatalf("internal bug: len(want) = %d, want 32", len(want))
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools/list mismatch (got %d, want %d):\n got: %v\nwant: %v", len(got), len(want), got, want)
