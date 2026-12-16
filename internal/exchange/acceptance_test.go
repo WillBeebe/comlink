@@ -21,9 +21,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/WillBeebe/comlink/internal/delivery"
+	"github.com/WillBeebe/comlink/delivery"
+	"github.com/WillBeebe/comlink/handset"
 	"github.com/WillBeebe/comlink/internal/exchange"
-	"github.com/WillBeebe/comlink/internal/handset"
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"

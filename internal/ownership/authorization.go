@@ -35,7 +35,7 @@ type Permit struct {
 func (p Permit) wire() []byte {
 	p.Signature = nil
 	b, _ := json.Marshal(p)
-	return append([]byte("github.com/WillBeebe/comlink/owner-permit/v1\x00"), b...)
+	return append([]byte("comlink/owner-permit/v1\x00"), b...)
 }
 func (p *Permit) Sign(key ed25519.PrivateKey) { p.Signature = ed25519.Sign(key, p.wire()) }
 

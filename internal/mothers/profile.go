@@ -3,7 +3,7 @@ package mothers
 import (
 	"encoding/json"
 	"errors"
-	"github.com/WillBeebe/comlink/internal/handset"
+	"github.com/WillBeebe/comlink/handset"
 	"os"
 )
 

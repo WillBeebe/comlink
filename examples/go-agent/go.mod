@@ -2,9 +2,13 @@ module example.com/comlink-go-starter
 
 go 1.26.0
 
-require github.com/modelcontextprotocol/go-sdk v1.4.1
+require (
+	github.com/WillBeebe/comlink v1.3.1-0.20261215163027-01b2600355c3
+	github.com/modelcontextprotocol/go-sdk v1.4.1
+)
 
 require (
+	github.com/WillBeebe/nexum/v3 v3.4.1-0.20261215150449-7a99ac6a7ac7 // indirect
 	github.com/google/jsonschema-go v0.4.2 // indirect
 	github.com/segmentio/asm v1.1.3 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect

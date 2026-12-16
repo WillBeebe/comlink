@@ -8,7 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/WillBeebe/comlink/internal/admission"
+	"github.com/WillBeebe/comlink/admission"
 	"net/http"
 	"net/url"
 	"os"

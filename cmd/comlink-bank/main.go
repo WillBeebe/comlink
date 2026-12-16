@@ -25,12 +25,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/WillBeebe/comlink/internal/agreement"
+	"github.com/WillBeebe/comlink/handset"
 	"github.com/WillBeebe/comlink/internal/exchange"
-	"github.com/WillBeebe/comlink/internal/handset"
+	"github.com/WillBeebe/comlink/internal/handsetmcp"
+	"github.com/WillBeebe/comlink/internal/nexumtools"
 
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/nex"
+	"github.com/WillBeebe/nexum/v3/session"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -305,7 +307,9 @@ func main() {
 
 		cTrans, sTrans := mcp.NewInMemoryTransports()
 		go func(cfg handset.Config, prof string) {
-			_ = handset.ServeTransportWithHeight(sctx, cfg, gwHTTP.URL+"/mcp", exchangeToken, "", sTrans, heightFn, prof)
+			_ = handsetmcp.ServeTransportWithOptions(sctx, cfg, gwHTTP.URL+"/mcp", exchangeToken, "", sTrans, handsetmcp.ServeOptions{
+				Packs: []handsetmcp.ToolPack{nexumtools.New(heightFn)},
+			}, prof)
 		}(s.cfg, s.profilePath)
 
 		mc := mcp.NewClient(&mcp.Implementation{Name: "comlink-agent-" + s.agentID, Version: "1.0"}, &mcp.ClientOptions{
@@ -604,7 +608,7 @@ func main() {
 			http.Error(w, "unknown agent_id", http.StatusNotFound)
 			return
 		}
-		sess, err := agreement.Open(slot.profilePath, slot.cfg.Identity, slot.number)
+		sess, err := session.Open(slot.profilePath, slot.cfg.Identity, slot.number)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

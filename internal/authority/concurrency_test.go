@@ -2,7 +2,7 @@ package authority
 
 import (
 	"context"
-	"github.com/WillBeebe/comlink/internal/admission"
+	"github.com/WillBeebe/comlink/admission"
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"testing"
 	"time"

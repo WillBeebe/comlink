@@ -3,6 +3,11 @@ FROM golang:1.26-bookworm AS go-build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
+COPY admission/ ./admission/
+COPY introduction/ ./introduction/
+COPY delivery/ ./delivery/
+COPY actioncard/ ./actioncard/
+COPY handset/ ./handset/
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 RUN CGO_ENABLED=0 GOWORK=off go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o /out/comlink-exchange ./cmd/comlink-exchange && \

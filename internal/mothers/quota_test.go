@@ -2,7 +2,7 @@ package mothers
 
 import (
 	"context"
-	"github.com/WillBeebe/comlink/internal/admission"
+	"github.com/WillBeebe/comlink/admission"
 	"path/filepath"
 	"sync"
 	"sync/atomic"

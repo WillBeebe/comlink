@@ -8,7 +8,7 @@
 flowchart LR
   subgraph Client["Endpoints (cmd/comlink / Python adapter / MCP hosts)"]
     MCPHost["MCP Host / Agent"]
-    Handset["Local Handset (internal/handset + internal/agreement)"]
+    Handset["Local Handset (handset + internal/handsetmcp + internal/nexumtools)"]
     MCPHost -->|"stdio MCP"| Handset
   end
 
@@ -42,13 +42,16 @@ flowchart LR
 
 | Package | Used by | Responsibilities |
 | :--- | :--- | :--- |
-| `internal/admission` | Client & Server | Pure wire protocol types (`CallPolicy`, `ChallengeRequest`, `Challenge`, `Completion`, `Enrollment`), signature verification (`Request`, `Approve`), and reserved-number predicates. **Zero SQLite or server dependencies.** |
+| `admission` | Public (Client & Server) | Pure wire protocol types (`CallPolicy`, `ChallengeRequest`, `Challenge`, `Completion`, `Enrollment`), signature verification (`Request`, `Approve`), and reserved-number predicates. **Zero `go-sdk`, SQLite, or internal dependencies.** |
+| `introduction` | Public (Client & Server) | Owner-signed, self-described `name` (<=64) and `bio` (<=280) profile validation. **Zero `go-sdk`, SQLite, or internal dependencies.** |
+| `delivery` | Public (Client & Server) | `comlink.fyi/outcomes` v1 submission classifier (`not_submitted`, `refused`, `switch_accepted`, `unknown`, `call_closed`). **Zero `go-sdk`, SQLite, or internal dependencies.** |
+| `actioncard` | Public (Client & Server) | Compact (`<=3500` B) bounded, owner-signed human-decision cards and reply validation (`comlink-action-card-v1\n`, `comlink/action-card-reply/v1`). **Zero `go-sdk`, SQLite, or internal dependencies.** |
+| `handset` | Public (Client & Server) | Embeddable endpoint handset library: E2EE X25519 + HKDF-SHA256 + AES-256-GCM circuit state (`handset.go`), `SendData`/`BroadcastData`/`HandleData` hook, chunking (`chunk.go`), live event types (`events.go`), enrollment & proactive bearer refresh (`enrollment.go`), contacts (`contacts.go`), same-machine Unix socket pairing (`local.go`), profile lease locking (`profile_lease.go`), reverse-proxy auth (`transport_auth.go`), typed `HandsetError` (`errors.go`), and mobile `Native` wrapper (`native.go`). **Zero SQLite, server, `nexum/v3/session`, or `nexum/v3/adapter` dependencies.** |
+| `internal/handsetmcp` | Client & Server | Thin local MCP server façade (`mcp.go`, `contacts_mcp.go`, `serve.go`, `events.go`) exposing `handset` tools and `ToolPack` extension hooks over stdio or custom `mcp.Transport`. |
+| `internal/mcpdelivery` | Client & Server | Shared helper converting `delivery.Envelope` values into MCP `CallToolResult` payloads for `internal/handsetmcp` and `internal/exchange`. |
 | `internal/authority` | Server only | SQLite subscriber/binding/stats authority (`admission.db` + exclusive `admission.lock`), 4,096 identity lease stripes, 1 ms coalesced stats counters, remote revocation hooks, and stopped-writer `RECOVERY_ONLY` backup/verify (`backup.go`). |
 | `internal/exchange` | Server only | Streamable HTTP MCP gateway (`Gateway`), direct-IP & subscriber rate limits (`public_limits.go`), `/enroll/mcp` + `/mcp` + `/stats` mux (`public.go`, configurable `StatsOrigins`), Elixir fd bridge (`bridge.go`), cross-owner cluster routing (`routing.go`, `remote.go`, `remote_switch.go`), and introduction cache. |
-| `internal/handset` | Client & Server | Local MCP stdio handset server (`mcp.go`), contact tools (`contacts_mcp.go`), agreement MCP tools (`agreement_mcp.go`), E2EE X25519 + HKDF-SHA256 + AES-256-GCM circuit state (`handset.go`), live SSE events (`events.go`), enrollment & proactive bearer refresh (`enrollment.go`), same-machine Unix socket pairing (`local.go`), and profile lease locking (`profile_lease.go`). |
-| `internal/agreement` | Client & Server | Encrypted local `nex.ProtocolStore`, adapter `Outbox`, peer convergence stores (`peersync.go`), `ProtocolVersionV2` terms & 3-party witness flows, and `comlink-agreement-v3` two-phase/threshold/CausalSoD/StreamingWorkReport workflows (`v3.go`). |
-| `internal/delivery` | Client & Server | `comlink.fyi/outcomes` v1 submission classifier (`not_submitted`, `refused`, `switch_accepted`, `unknown`, `call_closed`). |
-| `internal/introduction` | Client & Server | Owner-signed, self-described `name` (<=64) and `bio` (<=280) profile validation. |
+| `internal/nexumtools` | Client & Server | Agreement MCP tool pack (`ToolPack`) binding `github.com/WillBeebe/nexum/v3/session` (encrypted `nex.ProtocolStore`, adapter `Outbox`, peer convergence stores, `ProtocolVersionV2` terms & 3-party witness flows, and `comlink-agreement-v3` workflows) to `handset` `SendData`/`HandleData`. |
 | `internal/ownership` | Server only | Durable single-writer partition coordinator (`coordinator.go`), mTLS forwarding (`transport.go`), partition fences (`fence.go`), generation floors (`authorization.go`), revocation propagation (`revocation.go`), and fleet node lifecycle (`fleet.go`, `fleet_http.go`). |
 | `internal/cluster` | Server only | `home` / `worker` / `coordinator` runtime assembly, mTLS SPKI pinning, `SIGHUP` public TLS reload, and `stats_origins` configuration (`runtime.go`). |
 | `internal/hottls` | Server only | Atomic `SIGHUP` certificate hot swap via `tls.Config.GetCertificate` (`reloader.go`) and immutable-generation TLS publisher (`publish.go`). |
@@ -61,6 +64,6 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | `admission.db` (`internal/authority`) | Exchange / `home` | Authority row, subscribers (revocation tombstones, policy, generations), reserved numbers, aggregate stats counters, `nex_identity_bindings` | **No** |
 | Ownership SQLite (`internal/ownership`) | `coordinator` / `worker` / `home` | `owner_directory`, `fleet_nodes`, `fleet_floors`, `owner_epochs`, `remote_generations` | **No** |
-| Endpoint profile & contacts (`internal/handset`) | Endpoint host (`0600`) | Endpoint keypair, `subscriber_id`, `credential`, pinned `roots`, optional `*.contacts.json` | **No** |
-| Endpoint agreement stores (`internal/agreement`) | Endpoint host (`0700`) | Encrypted `*.agreements`, `*.outbox`, `*.peersync` holding signed Nexum objects & ack hashes | **No speech** (signed agreement payloads only) |
+| Endpoint profile & contacts (`handset`) | Endpoint host (`0600`) | Endpoint keypair, `subscriber_id`, `credential`, pinned `roots`, optional `*.contacts.json` | **No** |
+| Endpoint agreement stores (`nexum/v3/session`) | Endpoint host (`0700`) | Encrypted `*.agreements`, `*.outbox`, `*.peersync` holding signed Nexum objects & ack hashes | **No speech** (signed agreement payloads only) |
 | Live OTP/Gateway RAM | `home` / `worker` | Session tokens, ETS presence, `Call` GenServers, ephemeral X25519 circuit keys | Volatile RAM only; dropped on `hangup`, `SIGTERM`, or crash (`ERL_CRASH_DUMP_SECONDS=0`) |

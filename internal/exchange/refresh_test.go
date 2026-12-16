@@ -3,7 +3,7 @@ package exchange
 import (
 	"context"
 	"encoding/json"
-	"github.com/WillBeebe/comlink/internal/admission"
+	"github.com/WillBeebe/comlink/admission"
 	"github.com/WillBeebe/comlink/internal/authority"
 	"io"
 	"log/slog"

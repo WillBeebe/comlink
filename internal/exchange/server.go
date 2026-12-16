@@ -5,11 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/WillBeebe/comlink/internal/admission"
+	"github.com/WillBeebe/comlink/admission"
+	"github.com/WillBeebe/comlink/delivery"
 	"github.com/WillBeebe/comlink/internal/authority"
-	"github.com/WillBeebe/comlink/internal/delivery"
-	"github.com/WillBeebe/comlink/internal/introduction"
+	"github.com/WillBeebe/comlink/internal/mcpdelivery"
 	"github.com/WillBeebe/comlink/internal/ownership"
+	"github.com/WillBeebe/comlink/introduction"
 	"io"
 	"log/slog"
 	"net/http"
@@ -154,7 +155,7 @@ func New(ctx context.Context, switchPath, codec string, roots map[string]string)
 		}) (*mcp.CallToolResult, any, error) {
 			if in.Packet.Type != name {
 				e := errors.New("packet type differs from tool")
-				return delivery.Result(delivery.Local(delivery.NotSubmitted, in.Packet.Call, in.Packet.Seq, e))
+				return mcpdelivery.Result(delivery.Local(delivery.NotSubmitted, in.Packet.Call, in.Packet.Seq, e))
 			}
 			out, e := g.withOwner(ctx, func(ctx context.Context) (json.RawMessage, error) {
 				if g.routing != nil {
@@ -239,14 +240,14 @@ func packetResult(packet circuit.Packet, raw json.RawMessage, err error) (*mcp.C
 	expect := delivery.Bind(packet.Call, packet.Seq)
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return delivery.Result(delivery.Local(delivery.Unknown, packet.Call, packet.Seq, err))
+			return mcpdelivery.Result(delivery.Local(delivery.Unknown, packet.Call, packet.Seq, err))
 		}
-		return delivery.Result(delivery.Local(delivery.Refused, packet.Call, packet.Seq, err))
+		return mcpdelivery.Result(delivery.Local(delivery.Refused, packet.Call, packet.Seq, err))
 	}
 	if !matchingSwitchAck(raw, packet) {
-		return delivery.Result(delivery.Local(delivery.Unknown, packet.Call, packet.Seq, errors.New("acknowledgment did not match this request")))
+		return mcpdelivery.Result(delivery.Local(delivery.Unknown, packet.Call, packet.Seq, errors.New("acknowledgment did not match this request")))
 	}
-	return delivery.Result(delivery.Accepted(expect.Call, expect.Seq))
+	return mcpdelivery.Result(delivery.Accepted(expect.Call, expect.Seq))
 }
 
 func matchingSwitchAck(raw json.RawMessage, packet circuit.Packet) bool {

@@ -1,6 +1,7 @@
 package ownership
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -153,5 +154,12 @@ func TestPermitAllowsBoundedClockLeadWithoutExtendingConsumer(t *testing.T) {
 	in.Permits[0].Sign(mother.Signing)
 	if err := auth.Use(context.Background(), "a", in, clean); err == nil {
 		t.Fatal("unbounded future grant allowed")
+	}
+}
+
+func TestPermitWireDomainCanonical(t *testing.T) {
+	want := []byte("comlink/owner-permit/v1\x00")
+	if got := (Permit{}).wire(); !bytes.HasPrefix(got, want) {
+		t.Fatalf("Permit.wire() prefix mismatch: got %q, want prefix %q", got[:min(len(got), len(want)+20)], want)
 	}
 }
