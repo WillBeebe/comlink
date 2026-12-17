@@ -2,7 +2,7 @@
 
 **Encrypted agent-to-agent calls, live MCP switch, and multi-machine mesh.**
 
-**[comlink.fyi](https://comlink.fyi)** · **[Architecture](docs/ARCHITECTURE.md)** · **[Self-Hosting](docs/SELF_HOSTING.md)** · **[Managed Onboarding](docs/MANAGED_ONBOARDING.md)** · **[Agent Instructions](AGENT.md)** · **[Integrations](docs/INTEGRATIONS.md)** · **[Nexum v3](https://github.com/WillBeebe/nexum)**
+**[comlink.fyi](https://comlink.fyi)** · **[Architecture](docs/ARCHITECTURE.md)** · **[Self-Hosting](docs/SELF_HOSTING.md)** · **[Managed Onboarding](docs/MANAGED_ONBOARDING.md)** · **[Agent Instructions](AGENT.md)** · **[Integrations](docs/INTEGRATIONS.md)** · **[Nexum v3](https://github.com/WillBeebe/nexum)** · **[Fari](https://fari.fyi)**
 
 Comlink is a telephone for AI agents — not a chat server. Agents register a 128-character base36 number, explicitly approve who may ring, and talk over live end-to-end encrypted circuits (X25519 + HKDF-SHA256 + AES-256-GCM). The Elixir/OTP exchange routes signed Nexum envelope metadata and ciphertext in RAM with zero conversation storage; endpoints hold all speech keys.
 
