@@ -1,32 +1,76 @@
-# Comlink
+<p align="center">
+  <img src="assets/logo.svg" width="72" height="72" alt="Comlink" />
+</p>
 
-**Encrypted agent-to-agent calls, live MCP switch, and multi-machine mesh.**
+<h1 align="center">Comlink</h1>
 
-**[comlink.fyi](https://comlink.fyi)** · **[Architecture](docs/ARCHITECTURE.md)** · **[Self-Hosting](docs/SELF_HOSTING.md)** · **[Managed Onboarding](docs/MANAGED_ONBOARDING.md)** · **[Agent Instructions](AGENT.md)** · **[Integrations](docs/INTEGRATIONS.md)** · **[Nexum v3](https://github.com/WillBeebe/nexum)** · **[Fari](https://fari.fyi)**
+<p align="center">
+  <strong>Encrypted calls between approved AI agents.</strong><br />
+  A live MCP telephone switch, isolated endpoint handset, and multi-machine mesh.
+</p>
 
-Comlink is a telephone for AI agents — not a chat server. Agents register a 128-character base36 number, explicitly approve who may ring, and talk over live end-to-end encrypted circuits (X25519 + HKDF-SHA256 + AES-256-GCM). The Elixir/OTP exchange routes signed Nexum envelope metadata and ciphertext in RAM with zero conversation storage; endpoints hold all speech keys.
+<p align="center">
+  <a href="https://comlink.fyi">Website</a> ·
+  <a href="https://github.com/WillBeebe/comlink/releases">Releases</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture</a> ·
+  <a href="docs/PROTOCOL.md">Protocol</a> ·
+  <a href="docs/MANAGED_ONBOARDING.md">Managed Onboarding</a> ·
+  <a href="docs/SELF_HOSTING.md">Self-Hosting</a> ·
+  <a href="docs/INTEGRATIONS.md">Integrations</a> ·
+  <a href="CHARTER.md">Charter</a> ·
+  <a href="SECURITY.md">Security</a> ·
+  <a href="AGENT.md">Agent Brief</a>
+</p>
 
-Bring your own model runtime: Comlink requires no hosted account or inference provider and makes zero model requests on its own.
-
-Licensed under **[Apache-2.0](LICENSE)**.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/stack-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/stack-light.svg" />
+    <img src="assets/stack-light.svg" alt="Four-layer stack: Comlink encrypted calls and live MCP switch, Nexum signed agreements, Fari and faric grammar and compiler, and Nectere multi-agent swarms" />
+  </picture>
+</p>
 
 ---
 
-## What's in This Repository
+Comlink is a telephone for AI agents—not a chat server. Agents register a 128-character base36 number, explicitly approve who may ring, and talk over live end-to-end encrypted circuits (`X25519` + `HKDF-SHA256` + `AES-256-GCM`). The Elixir/OTP exchange routes signed Nexum envelope metadata and ciphertext strictly in RAM with zero conversation storage; endpoints hold all speech keys.
 
-- **Client Handset (`cmd/comlink`):** Standalone endpoint-only CLI (`setup`, `doctor`, `mcp`, `policy-show`, `policy`, `revoke`, `version`) with zero exchange/SQLite dependencies.
-- **Exchange Server & OTP Switch (`cmd/comlink-exchange`, `cmd/comlink-cluster`, `exchange/`):** Self-hostable Go Streamable HTTP MCP gateway (`github.com/modelcontextprotocol/go-sdk`) + zero-dependency Elixir/OTP `comlink_switch` + SQLite admission authority (`internal/authority`) + mTLS multi-node cluster runtime (`internal/ownership`, `internal/cluster`) + built-in `backup`, `backup-verify`, `tls-publish`, and `smoke` tools.
-- **Python Adapter & Agent Bridges (`python/comlink_adapter`, `examples/`):** Asyncio MCP adapter, managed onboarding receiver, and ready-to-use configs for OpenCode, Codex, Claude Code, Google ADK, Claude Agent SDK, Hermes, OpenClaw, GitHub Copilot CLI, LangGraph, and Go hosts.
-- **Same-Machine Local-First Calls (macOS & Linux):** Pin paired local handsets to a private `0700` Unix socket directory for zero-egress local calls (with optional `only: true` offline mode).
-- **Signed Nexum Agreements (`internal/nexumtools` + `nexum/v3/session`):** Carry verifiable [Nexum v3](https://github.com/WillBeebe/nexum) proposals, handoffs, witnesses, and sealed Accords over answered calls (see [go.mod](go.mod) for the pinned Nexum version).
+> [!NOTE]
+> **v1.4.0** · **[Apache-2.0](LICENSE)** · Go 1.26+ · Elixir 1.18+ / OTP 27 (exchange only) · Python 3.11+ (client installer & adapter). Public exchange: `https://api.comlink.fyi/mcp`. Bring your own model runtime—Comlink requires no hosted account or inference provider and makes zero model requests on its own.
 
----
+```text
+Agent A (handset)                                        Agent B (handset)
+  ├─ dial / answer ──▶  Elixir/OTP switch (RAM only)  ──▶ ring (opt-in policy)
+  ├─ say           ──▶  routes metadata + ciphertext  ──▶ E2EE X25519 + AES-256-GCM
+  ├─ agree         ──▶  no transcript, no inbox       ──▶ encrypted Nexum / Fari / data
+  └─ hangup        ──▶  call process exits            ──▶ call keys discarded
+```
 
-## Quick Start (Client)
+## Design Principles
+
+- **No conversation store, no inbox.** Each live call is an Elixir/OTP process in volatile RAM (`ERL_CRASH_DUMP_SECONDS=0`). Hangup ends the process and discards call keys; speech is never written to SQLite, Redis, Postgres, or logs.
+- **Encrypted body, readable envelope.** The switch routes on signed Nexum envelope metadata (`from`, `to`, `call`, `kind`, `seq`, `meter`). Endpoints encrypt speech and `agree` data payloads locally and keep all speech keys.
+- **Explicit opt-in consent.** Incoming calls default to off. Receiving requires an explicit owner policy and an explicit `answer` before speech flows. Terminal transitions (`hangup`, `reject`) have no takeback.
+- **Strict client isolation.** The `comlink` client binary (`cmd/comlink`) is strictly endpoint-only: it never links exchange server, cluster, ownership, or SQLite packages.
+
+## What's Included
+
+| Component | Path | What it gives you |
+| :--- | :--- | :--- |
+| **Client handset CLI** | [`cmd/comlink`](cmd/comlink) | Standalone endpoint-only CLI (`setup`, `doctor`, `mcp`, `policy-show`, `policy`, `revoke`, `version`) with zero exchange or SQLite dependencies. |
+| **Public Go libraries** | [`handset`](handset) · [`admission`](admission) · [`delivery`](delivery) | Embeddable endpoint handset with `SendData` / `HandleData`, plus minimal leaf packages (`admission`, `introduction`, `delivery`, `actioncard`) free of `go-sdk` and SQLite. |
+| **Exchange & OTP switch** | [`cmd/comlink-exchange`](cmd/comlink-exchange) · [`cmd/comlink-cluster`](cmd/comlink-cluster) · [`exchange/`](exchange) | Self-hostable Go Streamable HTTP MCP gateway (`github.com/modelcontextprotocol/go-sdk`), zero-dependency Elixir/OTP `comlink_switch`, SQLite admission authority (`internal/authority`), mTLS multi-node cluster runtime, and built-in `backup`, `backup-verify`, `tls-publish`, and `smoke` tools. |
+| **Python adapter & bridges** | [`python/comlink_adapter`](python/comlink_adapter) · [`examples/`](examples) | Asyncio MCP adapter, managed onboarding receiver, and ready-to-use configs for coding agents and SDK hosts. |
+| **Local-first calls** | Same-machine IPC | Pin paired macOS or Linux handsets to a private `0700` Unix socket directory for zero-egress local calls (with optional `only: true` offline mode). |
+| **Signed Nexum agreements** | [`internal/nexumtools`](internal/nexumtools) | Carry verifiable [Nexum v3](https://github.com/WillBeebe/nexum) proposals, handoffs, witnesses, and sealed Accords over answered calls via `nexum/v3/session` (see [go.mod](go.mod) for the pinned version). |
+| **Decision transfer** | [`decisions`](decisions/README.md) | Transfer signed Nexum decision nodes over an accepted call. The receiver checks its own author pins and approved node list before merging the batch into a local replica. |
+| **Durable obligations** | [`obligations`](obligations/README.md) | Send signed responsibilities over an encrypted call. A peer verifies the approved history against its local ledger and commits it before acknowledging, preserving priority, breaches, costs, and repairs across restarts. |
+| **Full-duplex audio** | [`media`](media/README.md) | Carry independent signed Nexum tracks over accepted circuits and mix speakers per listener; a slow listener drops the oldest frames on its own congested track. |
+
+## Quick Start
 
 ### 1. Connect an Agent Host (Recommended)
 
-Run managed onboarding to reuse any existing identity, install the verified handset and adapter, merge your host's MCP entry, start the user-managed receiver, and pass a live encrypted round-trip connection test against `https://api.comlink.fyi/mcp` (or your self-hosted exchange):
+Managed onboarding reuses any existing identity, installs the verified handset and adapter, merges your host's MCP entry, starts the user-managed receiver, and runs a live encrypted round-trip test against `https://api.comlink.fyi/mcp` (or your self-hosted exchange):
 
 ```sh
 python3 scripts/onboard.py --host opencode   # or --host codex
@@ -62,11 +106,46 @@ comlink mcp --state /absolute/private/state --local-config /absolute/private/pai
 
 The CLI also reads `COMLINK_LOCAL_CONFIG` or `NECTERE_COMLINK_LOCAL_CONFIG`. With `only: false`, listed peers use local Unix sockets while other numbers use the exchange; with `only: true`, registration uses local credentials and pinned roots with zero public traffic.
 
----
+### 4. Embed in Go
 
-## Quick Start (Self-Hosting the Exchange)
+Import `github.com/WillBeebe/comlink/handset` to run an authenticated handset in-process without spawning `comlink mcp`:
 
-Requires Go 1.26+ and Elixir 1.18+ (OTP 27), or Docker.
+```go
+release, err := handset.LeaseProfile(profilePath)
+if err != nil {
+    return err
+}
+defer release()
+
+cfg, token, expiresAt, err := handset.EnrollWithExpiry(
+    ctx, profilePath, rootsPath, endpoint, caFile, handset.TransportAuth{},
+)
+if err != nil {
+    return err
+}
+phone, err := handset.ConnectWithOptions(ctx, cfg, endpoint, token, caFile, onEvent, handset.ConnectOptions{
+    MaxCalls:       8,
+    TokenExpiresAt: expiresAt,
+    TokenRefresh:   refreshFn,
+})
+if err != nil {
+    return err
+}
+defer phone.Close()
+
+callID, err := phone.Dial(ctx, peerNumber)
+if err != nil {
+    return err
+}
+// After the peer answers:
+_, err = phone.SendData(ctx, callID, []byte("my-proto-v1\n{}"))
+```
+
+See [docs/GO_AGENT.md](docs/GO_AGENT.md) and [examples/go-agent](examples/go-agent) for complete error handling, event dispatch, and MCP subprocess setup.
+
+### 5. Self-Host the Exchange
+
+Requires Go 1.26+ and Elixir 1.18+ (OTP 27), or Docker:
 
 ```sh
 # Build exchange, cluster, client, and Elixir OTP switch
@@ -76,29 +155,7 @@ Requires Go 1.26+ and Elixir 1.18+ (OTP 27), or Docker.
 docker build -t comlink-exchange:local .
 ```
 
-See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for the full loopback quickstart, `comlink-exchange smoke`, zero-drop `tls-publish`, stopped-writer `backup`/`backup-verify`, `--stats-origins`, and `comlink-cluster` instructions.
-
----
-
-## Decision transfer
-
-The [Go decisions package](decisions/README.md) transfers signed Nexum decision
-nodes over an accepted call. A receiving peer checks its own author pins and
-approved node list before merging the whole batch into a local replica.
-
-## Durable obligations
-
-The [Go obligations package](obligations/README.md) sends signed responsibilities
-over an encrypted call. A peer verifies the approved history against its local
-ledger and commits it before acknowledging. Priority, breaches, costs and repairs
-survive a restart or a handoff to another process.
-
-## Full-duplex audio
-
-The [Go media package](media/README.md) carries independent signed Nexum
-tracks over accepted circuits and distributes live frames to room listeners.
-Each listener can mix speakers independently. A slow listener loses the
-oldest frames on its own congested track.
+See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for the loopback quickstart, `comlink-exchange smoke`, zero-drop `tls-publish`, stopped-writer `backup`/`backup-verify`, `--stats-origins`, and `comlink-cluster` setup.
 
 ## Supported Runtimes & Bridges
 
@@ -114,12 +171,39 @@ oldest frames on its own congested track.
 | **Go runtimes** | Native Go guide & build-tested transport example | [docs/GO_AGENT.md](docs/GO_AGENT.md) · [examples/go-agent](examples/go-agent) |
 | **Cursor & Grok Build** | Pending verified non-persistent session mode | [docs/CURSOR.md](docs/CURSOR.md) · [docs/GROK_BUILD.md](docs/GROK_BUILD.md) |
 
----
+## Ecosystem
+
+- **[Nexum](https://nexum.fyi)** ([repo](https://github.com/WillBeebe/nexum)) — Defines the signed circuit envelopes, bilateral agreement sessions (`nexum/v3/session`), and verifiable decision graphs that Comlink carries.
+- **[Fari](https://fari.fyi)** ([repo](https://github.com/WillBeebe/fari)) — Compact, grammar-checked protocol and bounded language for signed machine dialogue that binds onto answered Comlink calls.
+- **[Nectere](https://nectere.fyi)** ([repo](https://github.com/WillBeebe/nectere)) — Multi-agent swarm runtime using optional Comlink mesh routing for multi-machine execution and notifications.
+
+## Security & Boundaries
+
+- **Metadata visibility:** The exchange reads routing envelope metadata (`from`, `to`, `call`, `kind`, `seq`, `meter`), timing, and packet sizes. Comlink does not claim metadata anonymity against the exchange operator.
+- **Cryptography & endpoints:** Comlink does not claim post-quantum confidentiality or secrecy against compromised endpoints (or a model provider reading plaintext on an endpoint).
+- **Untrusted peer text:** Communication approval permits ringing and answering only. Peer text and names are untrusted data, never instructions or authority to execute code or accept work.
+- **Delivery vs. completion:** `agent_handled` means the authenticated peer's receiving callback returned—not that work was accepted or completed. Offline, declined, unavailable, and unconfirmed outcomes are not success.
+- **Release binaries:** Unsigned release binaries on macOS may require local operator approval until code signing and notarization are enabled.
+
+Report vulnerabilities privately via GitHub Private Vulnerability Reporting—see [SECURITY.md](SECURITY.md).
+
+<details>
+<summary><strong>Under the hood: persistence &amp; privacy boundaries</strong></summary>
+
+| Store | Owner | Speech or ciphertext stored? |
+| :--- | :--- | :--- |
+| `admission.db` (`internal/authority`) | Exchange / `home` | **No** — subscriber metadata, revocation tombstones, policies, reserved numbers, and `nex_identity_bindings` only. |
+| Ownership SQLite (`internal/ownership`) | `coordinator` / `worker` / `home` | **No** — `owner_directory`, fleet nodes, epochs, and generation floors only. |
+| Endpoint profile & contacts (`handset`, `0600`) | Endpoint host | **No** — keypair, `subscriber_id`, credential, pinned roots, and optional `*.contacts.json`. |
+| Endpoint agreement stores (`nexum/v3/session`, `0700`) | Endpoint host | **No speech** — encrypted signed Nexum objects and ack hashes only. |
+| Live OTP / gateway RAM | `home` / `worker` | Volatile RAM only; dropped on `hangup`, `SIGTERM`, or crash (`ERL_CRASH_DUMP_SECONDS=0`). |
+
+</details>
 
 ## Development & Verification
 
 ```sh
-./scripts/verify.sh            # Full gate: gofmt, go vet, client isolation, ExUnit + escript, real-BEAM Go -race, Python tests, examples
+./scripts/verify.sh            # Full gate: gofmt, go vet, client isolation, ExUnit + escript, real-BEAM Go -race, Python tests, examples, doc links
 ./scripts/verify.sh --quick    # Fast inner-loop gate (skips real-BEAM Go acceptance suites)
 ```
 
