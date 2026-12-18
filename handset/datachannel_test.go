@@ -724,6 +724,95 @@ func TestDataChannelSenderNilAndOverflow(t *testing.T) {
 	}
 }
 
+func TestBindBinaryCallRequiresAcceptedPeer(t *testing.T) {
+	r := newReceiveRig(t)
+	id, peer := r.state.ID, r.callee.Config.Credential.Owner
+	if _, err := r.caller.BindBinaryCall(id, peer, true); !errors.Is(err, circuit.ErrInvalid) {
+		t.Fatalf("ringing call: %v", err)
+	}
+	acceptCall(t, r)
+	for _, bad := range []nex.Public{{}, r.caller.Config.Credential.Owner} {
+		if _, err := r.caller.BindBinaryCall(id, bad, true); !errors.Is(err, circuit.ErrInvalid) {
+			t.Fatalf("untrusted peer: %v", err)
+		}
+	}
+	if _, err := r.caller.BindBinaryCall(id, peer, false); !errors.Is(err, ErrDataChannelClosed) || r.caller.BinaryDataChannelEnabled(id) {
+		t.Fatal("invalid binding enabled the channel", err)
+	}
+}
+
+func TestBinaryCallPinsChannelAndCall(t *testing.T) {
+	l := newDCLink(t, DataChannelOptions{})
+	id, p := l.callID, l.caller
+	bind := func(enable bool) BinaryCall {
+		t.Helper()
+		b, err := p.BindBinaryCall(id, l.callee.Config.Credential.Owner, enable)
+		if err != nil || !b.Ready() {
+			t.Fatal("bind", err)
+		}
+		return b
+	}
+	first := bind(true)
+	second := bind(false)
+	l.callee.EnableBinaryDataChannel(id, true)
+	got := make(chan []byte, 1)
+	l.callee.HandleData("bound:", func(_ string, _ nex.Public, data []byte) (string, error) {
+		got <- bytes.Clone(data)
+		return "", nil
+	})
+	body := deterministicPayload("bound:", 90<<10)
+	if _, err := first.SendData(t.Context(), body); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case data := <-got:
+		if !bytes.Equal(data, body) {
+			t.Fatal("payload changed")
+		}
+	default:
+		t.Fatal("missing payload")
+	}
+	p.EnableBinaryDataChannel(id, false)
+	current := bind(true)
+	for _, old := range []BinaryCall{first, second} {
+		if env, err := old.SendData(t.Context(), body); old.Ready() || !errors.Is(err, ErrDataChannelClosed) || env.Outcome != delivery.CallClosed {
+			t.Fatalf("reused retired binding: %+v %v", env, err)
+		}
+	}
+	p.mu.Lock()
+	old := p.calls[id]
+	channel := old.dc
+	p.mu.Unlock()
+	// Hold the operation lock across retirement just as a queued frame would.
+	old.opMu.Lock()
+	done := make(chan error, 1)
+	go func() {
+		_, err := p.actOnChannel(t.Context(), id, "agree", "queued", old, channel)
+		done <- err
+	}()
+	p.EnableBinaryDataChannel(id, false)
+	bind(true)
+	old.opMu.Unlock()
+	if err := <-done; !errors.Is(err, ErrDataChannelClosed) {
+		t.Fatalf("queued frame used a replacement channel: %v", err)
+	}
+	if current.Ready() {
+		t.Fatal("replaced channel still ready")
+	}
+	last := bind(false)
+	p.mu.Lock()
+	replacement := &liveCall{State: old.State, Key: bytes.Clone(old.Key)}
+	p.mu.Unlock()
+	p.forget(id, old)
+	p.mu.Lock()
+	p.calls[id] = replacement
+	p.mu.Unlock()
+	bind(true)
+	if _, err := last.SendData(t.Context(), body); last.Ready() || !errors.Is(err, ErrDataChannelClosed) {
+		t.Fatalf("reused call ID: %v", err)
+	}
+}
+
 func TestDataChannelV2DefaultOffAndDisabledDrop(t *testing.T) {
 	l := newDCLink(t, DataChannelOptions{})
 	if l.caller.BinaryDataChannelEnabled(l.callID) || l.callee.BinaryDataChannelEnabled(l.callID) {

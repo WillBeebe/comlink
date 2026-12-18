@@ -3,12 +3,48 @@
 package obligations
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 
+	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/nex"
 	"github.com/WillBeebe/nexum/v3/obligation"
 )
+
+func TestStoreRangeRequiresPinnedLedgerAndExactOverlap(t *testing.T) {
+	j := fresh(t)
+	base := j.head
+	a, b := newCall(t)
+	dst, err := obligation.Open(t.TempDir(), j.spec)
+	check(t, err)
+	packets, _, _ := j.send(t, a, "")
+	other := j.spec
+	other.Nonce = nex.Hash("different ledger")
+	wrong, err := obligation.Open(t.TempDir(), other)
+	check(t, err)
+	reject(t, b, packets, j.spec, "", base, wrong, obligation.ErrInvalid)
+	j.add(t, 1, obligation.Action{Kind: obligation.Originate, Priority: 8, Terms: nex.Hash("next")})
+	suffix, _, _ := j.send(t, a, base)
+	reject(t, b, suffix, j.spec, base, j.head, dst, ErrPrefix)
+	check(t, dst.CompareAndSwap("", j.entries, j.head))
+	reject(t, b, packets, j.spec, "", base, dst, ErrPrefix)
+
+	// A retry can repeat a valid signed node but carry a different action.
+	bad := j.entries[1]
+	bad.Action.Priority++
+	line, err := json.Marshal(bad)
+	check(t, err)
+	body := append(header(j.spec.ID(), base, j.head), line...)
+	p, _, err := seal(a.state, a.key, a.phone, append(body, '\n'))
+	check(t, err)
+	reject(t, b, []circuit.Packet{p}, j.spec, base, j.head, dst, obligation.ErrInvalid)
+	entries, head, err := dst.Load()
+	check(t, err)
+	if head != j.head || !reflect.DeepEqual(entries, j.entries) {
+		t.Fatal("rejected transfer changed stored history")
+	}
+}
 
 // The phone owners, creditor, performer and referee are five distinct signers.
 // Reopen the recipient's disk store before every acknowledgment is consumed.

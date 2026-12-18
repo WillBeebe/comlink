@@ -43,6 +43,11 @@ type Store interface {
 	CompareAndSwap(previous string, entries []obligation.Entry, head string) error
 }
 
+// Newer Nexum stores can verify and admit a range under a single lock.
+type suffixStore interface {
+	ApplySuffix(ledger, base, head string, entries []obligation.Entry) error
+}
+
 // Receipt is the sender's local expectation for one transfer. Base is
 // exclusive and Head is inclusive. Transcript binds the exact signed packets.
 type Receipt struct {
@@ -228,6 +233,24 @@ func decode(body []byte, entries []obligation.Entry) ([]obligation.Entry, error)
 }
 
 func commit(dst Store, spec obligation.Spec, base, head string, entries []obligation.Entry) error {
+	// Restrict this path to Nexum itself. A custom store, including a wrapper
+	// embedding *obligation.Store, must retain its own Load and CAS behavior.
+	if store, ok := dst.(*obligation.Store); ok {
+		if store == nil {
+			return ErrBatch
+		}
+		if atomic, ok := any(store).(suffixStore); ok {
+			err := atomic.ApplySuffix(spec.ID(), base, head, entries)
+			switch {
+			case errors.Is(err, obligation.ErrStale):
+				return errors.Join(ErrPrefix, err)
+			case errors.Is(err, decision.ErrLimit):
+				return errors.Join(ErrLimit, err)
+			default:
+				return err
+			}
+		}
+	}
 	local, previous, err := dst.Load()
 	if err != nil {
 		return err
