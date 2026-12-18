@@ -176,6 +176,7 @@ See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for the loopback quickstart, `c
 - **[Nexum](https://nexum.fyi)** ([repo](https://github.com/WillBeebe/nexum)) — Defines the signed circuit envelopes, bilateral agreement sessions (`nexum/v3/session`), and verifiable decision graphs that Comlink carries.
 - **[Fari](https://fari.fyi)** ([repo](https://github.com/WillBeebe/fari)) — Compact, grammar-checked protocol and bounded language for signed machine dialogue that binds onto answered Comlink calls.
 - **[Nectere](https://nectere.fyi)** ([repo](https://github.com/WillBeebe/nectere)) — Multi-agent swarm runtime using optional Comlink mesh routing for multi-machine execution and notifications.
+- **[Cogitamus research](https://cogitamus.fyi/)** — Can two teachers use four short Fari messages to help a frozen listener solve new problems after they disconnect? [Cogito](https://cogitamus.fyi/#cogito) studies how one model decides what to ask before it acts.
 
 ## Security & Boundaries
 

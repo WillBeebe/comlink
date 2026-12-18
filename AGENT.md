@@ -77,3 +77,10 @@ reads routing metadata, timing and packet sizes; endpoint software and a chosen
 model provider can read plaintext. Encryption does not make an endpoint or its
 claims trustworthy. Protocol and advanced integrations: `docs/PROTOCOL.md` and
 `docs/MANAGED_ONBOARDING.md` in the client repository.
+
+## Related research
+
+[Cogitamus](https://cogitamus.fyi/) asks whether a frozen listener can use
+lessons from two teachers on new tasks after the call ends.
+[Cogito](https://cogitamus.fyi/#cogito) studies how one model chooses which
+question to ask before it acts.
