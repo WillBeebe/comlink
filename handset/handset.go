@@ -516,14 +516,7 @@ func (p *Phone) EnableBinaryDataChannel(call string, enabled bool) {
 		return
 	}
 	if enabled {
-		if c.dc == nil {
-			opts := p.dataChannelOpts.WithDefaults()
-			var dc *callDataChannel
-			dc = newCallDataChannel(call, opts, func(frame []byte) {
-				p.submitDataChannelControl(call, c, dc, frame)
-			})
-			c.dc = dc
-		}
+		p.enableBinaryLocked(call, c)
 		p.mu.Unlock()
 		return
 	}
@@ -532,6 +525,16 @@ func (p *Phone) EnableBinaryDataChannel(call string, enabled bool) {
 	p.mu.Unlock()
 	if dc != nil {
 		dc.close()
+	}
+}
+
+func (p *Phone) enableBinaryLocked(call string, c *liveCall) {
+	if c.dc == nil {
+		var dc *callDataChannel
+		dc = newCallDataChannel(call, p.dataChannelOpts.WithDefaults(), func(frame []byte) {
+			p.submitDataChannelControl(call, c, dc, frame)
+		})
+		c.dc = dc
 	}
 }
 
@@ -842,6 +845,10 @@ func (p *Phone) ActSubmission(ctx context.Context, id, action, text string) (del
 }
 
 func (p *Phone) actOnCall(ctx context.Context, id, action, text string, c *liveCall) (delivery.Envelope, error) {
+	return p.actOnChannel(ctx, id, action, text, c, nil)
+}
+
+func (p *Phone) actOnChannel(ctx context.Context, id, action, text string, c *liveCall, dc *callDataChannel) (delivery.Envelope, error) {
 	if c == nil {
 		e := errors.New("closed or unknown circuit")
 		env := delivery.Local(delivery.NotSubmitted, id, 0, e)
@@ -854,6 +861,11 @@ func (p *Phone) actOnCall(ctx context.Context, id, action, text string, c *liveC
 	failedSubmission := false
 	defer func() { p.finishCallOperation(held, failedSubmission) }()
 	p.mu.Lock()
+	if dc != nil && (p.calls[id] != c || c.dc != dc || !p.Connected()) {
+		p.mu.Unlock()
+		env := delivery.Local(delivery.CallClosed, id, 0, ErrDataChannelClosed)
+		return env, delivery.Wrap(env, ErrDataChannelClosed)
+	}
 	if p.calls[id] != c {
 		p.mu.Unlock()
 		e := errors.New("closed or unknown circuit")
@@ -929,7 +941,10 @@ func (p *Phone) actOnCall(ctx context.Context, id, action, text string, c *liveC
 func (p *Phone) AcceptedPeer(call string) (nex.Public, string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	c := p.calls[call]
+	return p.acceptedPeerLocked(p.calls[call])
+}
+
+func (p *Phone) acceptedPeerLocked(c *liveCall) (nex.Public, string, error) {
 	if c == nil || c.State.Phase != "accepted" || len(c.Key) == 0 {
 		return nex.Public{}, "", errors.New("answered call required")
 	}
@@ -964,7 +979,7 @@ func (p *Phone) SendData(ctx context.Context, call string, payload []byte) (deli
 	}
 	p.mu.Unlock()
 	if dc != nil {
-		return p.sendDataV2(ctx, call, dc, payload)
+		return p.sendDataV2(ctx, call, c, dc, payload)
 	}
 	frames, err := SplitForWire(payload)
 	if err != nil {
@@ -982,7 +997,7 @@ func (p *Phone) SendData(ctx context.Context, call string, payload []byte) (deli
 	return last, nil
 }
 
-func (p *Phone) sendDataV2(ctx context.Context, call string, dc *callDataChannel, payload []byte) (delivery.Envelope, error) {
+func (p *Phone) sendDataV2(ctx context.Context, call string, c *liveCall, dc *callDataChannel, payload []byte) (delivery.Envelope, error) {
 	tid := NewDataChannelTransferID()
 	var last delivery.Envelope
 	var lastErr error
@@ -993,7 +1008,13 @@ func (p *Phone) sendDataV2(ctx context.Context, call string, dc *callDataChannel
 			return ErrDataChannelClosed
 		default:
 		}
-		env, sendErr := p.submit(fctx, call, "agree", string(frame))
+		var env delivery.Envelope
+		var sendErr error
+		if p.packetSubmit != nil {
+			env, sendErr = p.packetSubmit(fctx, call, "agree", string(frame))
+		} else {
+			env, sendErr = p.actOnChannel(fctx, call, "agree", string(frame), c, dc)
+		}
 		last = env
 		if sendErr != nil {
 			lastErr = sendErr

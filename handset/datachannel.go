@@ -992,5 +992,5 @@ func (p *Phone) submitDataChannelControl(call string, c *liveCall, dc *callDataC
 		_, _ = submitFn(ctx, call, "agree", string(frame))
 		return
 	}
-	_, _ = p.actOnCall(ctx, call, "agree", string(frame), c)
+	_, _ = p.actOnChannel(ctx, call, "agree", string(frame), c, dc)
 }
