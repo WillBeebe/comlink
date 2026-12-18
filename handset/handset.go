@@ -23,6 +23,7 @@ import (
 
 	"github.com/WillBeebe/comlink/admission"
 	"github.com/WillBeebe/comlink/delivery"
+	"github.com/WillBeebe/comlink/events"
 	"github.com/WillBeebe/comlink/introduction"
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/nex"
@@ -81,13 +82,14 @@ func (c *liveCall) cleanupLocked() {
 // proactive bearer token rotation before AccessTTL expires, and reverse-proxy
 // transport authentication.
 type ConnectOptions struct {
-	Observe          func(int)
-	MaxCalls         int
-	MaxStreamRetries int
-	TokenExpiresAt   time.Time
-	TokenRefresh     func(context.Context) (token string, expiresAt time.Time, err error)
-	TransportAuth    TransportAuth
-	DataChannel      DataChannelOptions
+	Observe           func(int)
+	ObserveCodifiable func(events.Record)
+	MaxCalls          int
+	MaxStreamRetries  int
+	TokenExpiresAt    time.Time
+	TokenRefresh      func(context.Context) (token string, expiresAt time.Time, err error)
+	TransportAuth     TransportAuth
+	DataChannel       DataChannelOptions
 }
 
 // DataHandler processes a decrypted, reassembled payload received on an "agree"
@@ -123,22 +125,23 @@ type Event struct {
 	Text   string         `json:"text,omitempty"`
 }
 type Phone struct {
-	local           *localService
-	Config          Config
-	remote          *mcp.ClientSession
-	transport       *http.Transport
-	mu              sync.Mutex
-	operations      sync.Mutex
-	dialMu          sync.Mutex
-	maxCalls        int
-	dataChannelOpts DataChannelOptions
-	calls           map[string]*liveCall
-	notify          func(Event)
-	dataHandlers    []dataHandlerEntry
-	droppedData     atomic.Uint64
-	packetSubmit    func(context.Context, string, string, string) (delivery.Envelope, error)
-	done            chan struct{}
-	disconnect      sync.Once
+	local              *localService
+	Config             Config
+	remote             *mcp.ClientSession
+	transport          *http.Transport
+	mu                 sync.Mutex
+	operations         sync.Mutex
+	dialMu             sync.Mutex
+	maxCalls           int
+	dataChannelOpts    DataChannelOptions
+	calls              map[string]*liveCall
+	notify             func(Event)
+	codifiableObserver atomic.Pointer[func(events.Record)]
+	dataHandlers       []dataHandlerEntry
+	droppedData        atomic.Uint64
+	packetSubmit       func(context.Context, string, string, string) (delivery.Envelope, error)
+	done               chan struct{}
+	disconnect         sync.Once
 }
 
 type packetStatusKey struct{}
@@ -250,6 +253,14 @@ func ConnectWithOptions(ctx context.Context, cfg Config, endpoint, token, ca str
 		}
 	}
 	p := &Phone{Config: cfg, maxCalls: maxCalls, dataChannelOpts: opts.DataChannel.WithDefaults(), calls: map[string]*liveCall{}, notify: wrappedNotify, done: make(chan struct{})}
+	if opts.ObserveCodifiable != nil {
+		obs := opts.ObserveCodifiable
+		p.SetCodifiableObserver(func(r events.Record) {
+			if registered.Load() {
+				obs(r)
+			}
+		})
+	}
 	if cfg.Local != nil {
 		if e = p.prepareLocal(*cfg.Local); e != nil {
 			return nil, e
@@ -588,11 +599,11 @@ func (p *Phone) markDisconnected() (ids []string, first bool) {
 func (p *Phone) notifyDisconnected(ids []string, first bool) {
 	// The once guard protects state changes, never user callbacks. A runtime
 	// reacting to closure may itself request another Close.
-	if first && p.notify != nil {
+	if first {
 		for _, id := range ids {
-			p.notify(Event{Type: "closed", Call: id})
+			p.dispatchEvent(Event{Type: "closed", Call: id})
 		}
-		p.notify(Event{Type: "disconnected"})
+		p.dispatchEvent(Event{Type: "disconnected"})
 	}
 }
 
@@ -1129,9 +1140,7 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 			delete(p.calls, event.Call)
 		}
 		p.mu.Unlock()
-		if p.notify != nil {
-			p.notify(Event{Type: "closed", Call: event.Call})
-		}
+		p.dispatchEvent(Event{Type: "closed", Call: event.Call})
 		return
 	}
 	packet := event.Packet
@@ -1142,6 +1151,7 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 	var v2DC *callDataChannel
 	var v2Frame []byte
 	var v2Sender nex.Public
+	var droppedReason string
 	validType := event.Type == "ring" && packet.Type == "dial"
 	switch event.Type {
 	case "answer", "reject", "say", "agree", "hangup":
@@ -1191,6 +1201,7 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 						if IsDataChannelV2Frame(text) {
 							if c.dc == nil {
 								p.droppedData.Add(1)
+								droppedReason = "v2_disabled"
 							} else {
 								v2DC = c.dc
 								v2Frame = text
@@ -1204,6 +1215,7 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 							reassembled, done, cerr := c.chunks.Feed(text)
 							if cerr != nil {
 								p.droppedData.Add(1)
+								droppedReason = "chunk_error"
 							} else if done {
 								if h := p.matchDataHandlerLocked(reassembled); h != nil {
 									dataPlain = reassembled
@@ -1212,6 +1224,7 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 								} else {
 									clear(reassembled)
 									p.droppedData.Add(1)
+									droppedReason = "unmatched"
 								}
 							}
 						} else if h := p.matchDataHandlerLocked(text); h != nil {
@@ -1220,6 +1233,7 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 							dataHandler = h
 						} else {
 							p.droppedData.Add(1)
+							droppedReason = "unmatched"
 						}
 						clear(text)
 					} else if h := p.matchDataHandlerLocked(text); h != nil {
@@ -1261,6 +1275,7 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 			frame, derr := DecodeDataFrame(v2Frame)
 			if derr != nil {
 				p.droppedData.Add(1)
+				droppedReason = "v2_decode"
 				return
 			}
 			switch frame.Kind {
@@ -1285,6 +1300,7 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 				}
 				if ferr != nil {
 					p.droppedData.Add(1)
+					droppedReason = "v2_feed"
 					return
 				}
 				if res.Complete {
@@ -1295,6 +1311,7 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 					} else {
 						clear(res.Message)
 						p.droppedData.Add(1)
+						droppedReason = "unmatched"
 					}
 				}
 			}
@@ -1313,6 +1330,7 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 		if hErr != nil {
 			skipNotify = true
 			p.droppedData.Add(1)
+			droppedReason = "handler_rejected"
 		} else if evType == "" {
 			skipNotify = true
 		} else {
@@ -1320,20 +1338,23 @@ func (p *Phone) receiveFrom(event Event, link *localLink) {
 			event.Text = ""
 		}
 	}
-	if closed && p.notify != nil {
-		p.notify(Event{Type: "closed", Call: packet.Call})
+	if droppedReason != "" {
+		p.emitDataDropped(packet.Call, droppedReason)
+	}
+	if closed {
+		p.dispatchEvent(Event{Type: "closed", Call: packet.Call})
 	}
 	if closed && link == nil && p.remote != nil {
 		// Close waits for notification handlers, so it cannot run on this
 		// handler's stack. Dropping the session also ends the peer's circuit.
 		go p.Close()
 	}
-	if e == nil && !skipNotify && p.notify != nil {
+	if e == nil && !skipNotify {
 		event.State = nil
 		event.Packet.Body = nil
-		p.notify(event)
+		p.dispatchEvent(event)
 		if link != nil && (packet.Type == "hangup" || packet.Type == "reject") {
-			p.notify(Event{Type: "closed", Call: packet.Call})
+			p.dispatchEvent(Event{Type: "closed", Call: packet.Call})
 		}
 	}
 }

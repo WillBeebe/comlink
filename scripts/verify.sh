@@ -45,7 +45,7 @@ if [ -f "$ROOT/exchange/comlink_switch" ]; then
 fi
 
 echo "==> [1/8] Go formatting (public packages, cmd, internal, media, decisions, obligations)"
-unformatted="$(gofmt -l admission introduction delivery actioncard handset cmd internal media decisions obligations)"
+unformatted="$(gofmt -l admission introduction delivery actioncard events handset cmd internal media decisions obligations)"
 if [ -n "$unformatted" ]; then
   echo "unformatted Go files:" >&2
   echo "$unformatted" >&2
@@ -53,9 +53,9 @@ if [ -n "$unformatted" ]; then
 fi
 
 echo "==> [2/8] Go vet & package/client isolation checks"
-PUB_PKGS="./admission ./introduction ./delivery ./actioncard ./handset"
+PUB_PKGS="./admission ./introduction ./delivery ./actioncard ./events ./handset"
 GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go vet $PUB_PKGS ./cmd/... ./internal/... ./media ./decisions ./obligations
-for pkg in ./admission ./introduction ./delivery ./actioncard ./obligations; do
+for pkg in ./admission ./introduction ./delivery ./actioncard ./events ./obligations; do
   leaked="$(GOWORK=off go list -deps "$pkg" | grep -E '(github\.com/modelcontextprotocol/go-sdk|modernc\.org/sqlite|github\.com/WillBeebe/comlink/internal/)' || true)"
   if [ -n "$leaked" ]; then
     echo "$pkg isolation violated by:" >&2
