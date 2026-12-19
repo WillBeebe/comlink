@@ -1,34 +1,81 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 160" width="840" height="160" fill="none" role="img" aria-label="Four-layer stack: Comlink encrypted calls and live MCP switch (highlighted), Nexum signed agreements, Fari and faric grammar and compiler, and Nectere multi-agent swarms">
-  <rect width="840" height="160" rx="12" fill="#f6f8fa"/>
-  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif">
-    <rect x="28" y="24" width="178" height="112" rx="10" fill="#ffffff" stroke="#215bd7" stroke-width="1.8"/>
-    <text x="46" y="54" fill="#215bd7" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="600" letter-spacing="0.06em">01 · TRANSPORT</text>
-    <text x="46" y="79" fill="#161f36" font-size="18" font-weight="700">Comlink</text>
-    <text x="46" y="99" fill="#313d54" font-size="12.5">Encrypted calls &amp;</text>
-    <text x="46" y="116" fill="#313d54" font-size="12.5">live MCP switch</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 176" width="840" height="176" fill="none" role="img" aria-label="Catena architectural stack blueprint with Layer 01 Comlink encrypted live calls and MCP switch highlighted.">
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, Helvetica, Arial, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
+  </style>
+  <defs>
+    <linearGradient id="bg-comlink-light" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#faf6ec"/>
+      <stop offset="55%" stop-color="#f4efe3"/>
+      <stop offset="100%" stop-color="#ebe4d2"/>
+    </linearGradient>
+    <pattern id="grid-minor-comlink-light" width="10" height="10" patternUnits="userSpaceOnUse">
+      <path d="M 10 0 L 0 0 0 10" stroke="#0ea5e9" stroke-opacity="0.07" stroke-width="0.6"/>
+    </pattern>
+    <pattern id="grid-major-comlink-light" width="50" height="50" patternUnits="userSpaceOnUse">
+      <rect width="50" height="50" fill="url(#grid-minor-comlink-light)"/>
+      <path d="M 50 0 L 0 0 0 50" stroke="#16448e" stroke-opacity="0.12" stroke-width="0.85"/>
+    </pattern>
+  </defs>
 
-    <path d="M212 80h26" stroke="#215bd7" stroke-width="2"/>
-    <path d="M233 75.5 238 80l-5 4.5" stroke="#215bd7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Blueprint Plate & Drafting Grid (light) -->
+  <rect width="840" height="176" rx="10" fill="url(#bg-comlink-light)"/>
+  <rect x="6" y="6" width="828" height="164" rx="7" fill="url(#grid-major-comlink-light)"/>
+  <rect x="0.75" y="0.75" width="838.5" height="174.5" rx="9.5" stroke="#16448e" stroke-width="1.2"/>
+  <rect x="6" y="6" width="828" height="164" rx="7" stroke="#9ab0d4" stroke-width="0.8"/>
 
-    <rect x="242" y="34" width="166" height="92" rx="10" fill="#ffffff" stroke="#d0d7de"/>
-    <text x="260" y="61" fill="#5842b8" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="600" letter-spacing="0.06em">02 · AGREEMENTS</text>
-    <text x="260" y="84" fill="#161f36" font-size="17" font-weight="650">Nexum</text>
-    <text x="260" y="104" fill="#506078" font-size="12.5">Signed agreements</text>
+  <!-- Corner Registration Marks -->
+  <path d="M12 18V12h6M822 12h6v6M12 158v6h6M828 158v6h-6" stroke="#16448e" stroke-width="1.1"/>
 
-    <path d="M414 80h26" stroke="#c8d1dc" stroke-width="1.8" stroke-dasharray="3 3"/>
-    <path d="M435 75.5 440 80l-5 4.5" stroke="#7a869a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Top Drafting Header Rail -->
+  <text x="24" y="21" class="mono" fill="#38527d" font-size="9.5" font-weight="600" letter-spacing="0.08em" dominant-baseline="central">DWG CAT-01 · LAYER 01 TRANSPORT</text>
+  <text x="816" y="21" text-anchor="end" class="mono" fill="#b3382c" font-size="9.5" font-weight="600" letter-spacing="0.06em" dominant-baseline="central">v1.4.0 · X25519 + AES-GCM + OTP SWITCH</text>
+  <line x1="24" y1="30" x2="816" y2="30" stroke="#9ab0d4" stroke-width="0.7"/>
+  <line x1="201" y1="88" x2="226" y2="88" stroke="#2b63cc" stroke-width="1.9"/>
+  <path d="M222 84 L226 88 L222 92" stroke="#2b63cc" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="198" cy="88" r="2.5" fill="#f4efe3" stroke="#2b63cc" stroke-width="1.3"/>
+  <circle cx="230" cy="88" r="2.5" fill="#f4efe3" stroke="#2b63cc" stroke-width="1.3"/>
+  <line x1="407" y1="88" x2="432" y2="88" stroke="#8aa0c4" stroke-width="1.2" stroke-dasharray="3 3"/>
+  <path d="M428 84 L432 88 L428 92" stroke="#8aa0c4" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="404" cy="88" r="2.5" fill="#f4efe3" stroke="#8aa0c4" stroke-width="1.3"/>
+  <circle cx="436" cy="88" r="2.5" fill="#f4efe3" stroke="#8aa0c4" stroke-width="1.3"/>
+  <line x1="613" y1="88" x2="638" y2="88" stroke="#8aa0c4" stroke-width="1.2" stroke-dasharray="3 3"/>
+  <path d="M634 84 L638 88 L634 92" stroke="#8aa0c4" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="610" cy="88" r="2.5" fill="#f4efe3" stroke="#8aa0c4" stroke-width="1.3"/>
+  <circle cx="642" cy="88" r="2.5" fill="#f4efe3" stroke="#8aa0c4" stroke-width="1.3"/>
+  <!-- Layer Card 1: Comlink -->
+  <rect x="24" y="35" width="174" height="102" rx="7" fill="#ffffff" stroke="#2b63cc" stroke-width="2.2"/>
+  <line x1="24" y1="58" x2="198" y2="58" stroke="#2b63cc" stroke-opacity="0.35" stroke-width="0.9"/>
+  <text x="36" y="47" class="mono" fill="#2b63cc" font-size="9" font-weight="700" letter-spacing="0.06em" dominant-baseline="central">01 · TRANSPORT</text>
+  <text x="36" y="74" class="sans" fill="#16448e" font-size="16" font-weight="700" letter-spacing="-0.02em" dominant-baseline="central">Comlink</text>
+  <text x="36" y="93" class="sans" fill="#22467c" font-size="11.2" font-weight="500" dominant-baseline="central">E2EE calls &amp; OTP switch</text>
+  <text x="36" y="111" class="mono" fill="#2b63cc" font-size="9.5" dominant-baseline="central">X25519 · E2EE MCP</text>
+  <rect x="102" y="130" width="86" height="14" rx="3" fill="#fcedea" stroke="#b3382c" stroke-width="1"/>
+  <text x="145" y="137" text-anchor="middle" class="mono" fill="#b3382c" font-size="7.6" font-weight="700" letter-spacing="0.07em" dominant-baseline="central">ACTIVE LAYER</text>
+  <!-- Layer Card 2: Nexum -->
+  <rect x="230" y="38" width="174" height="94" rx="7" fill="#fbf8f0" stroke="#b8c5dc" stroke-width="1.1"/>
+  <line x1="230" y1="61" x2="404" y2="61" stroke="#b8c5dc" stroke-opacity="0.35" stroke-width="0.9"/>
+  <text x="242" y="50" class="mono" fill="#5842b8" font-size="9" font-weight="700" letter-spacing="0.06em" dominant-baseline="central">02 · AGREEMENTS</text>
+  <text x="242" y="77" class="sans" fill="#1f4073" font-size="16" font-weight="700" letter-spacing="-0.02em" dominant-baseline="central">Nexum</text>
+  <text x="242" y="96" class="sans" fill="#38527d" font-size="11.2" font-weight="500" dominant-baseline="central">Leases, Accords &amp; BFT</text>
+  <text x="242" y="114" class="mono" fill="#415c8a" font-size="9.5" dominant-baseline="central">v3.5.0 · 1 ext dep</text>
+  <!-- Layer Card 3: Fari / faric -->
+  <rect x="436" y="38" width="174" height="94" rx="7" fill="#fbf8f0" stroke="#b8c5dc" stroke-width="1.1"/>
+  <line x1="436" y1="61" x2="610" y2="61" stroke="#b8c5dc" stroke-opacity="0.35" stroke-width="0.9"/>
+  <text x="448" y="50" class="mono" fill="#b8511e" font-size="9" font-weight="700" letter-spacing="0.06em" dominant-baseline="central">03 · GRAMMAR</text>
+  <text x="448" y="77" class="sans" fill="#1f4073" font-size="16" font-weight="700" letter-spacing="-0.02em" dominant-baseline="central">Fari / faric</text>
+  <text x="448" y="96" class="sans" fill="#38527d" font-size="11.2" font-weight="500" dominant-baseline="central">Frames, faric &amp; .ftm</text>
+  <text x="448" y="114" class="mono" fill="#415c8a" font-size="9.5" dominant-baseline="central">v0/v1 · Go/Rust/Web</text>
+  <!-- Layer Card 4: Nectere -->
+  <rect x="642" y="38" width="174" height="94" rx="7" fill="#fbf8f0" stroke="#b8c5dc" stroke-width="1.1"/>
+  <line x1="642" y1="61" x2="816" y2="61" stroke="#b8c5dc" stroke-opacity="0.35" stroke-width="0.9"/>
+  <text x="654" y="50" class="mono" fill="#0a7e6b" font-size="9" font-weight="700" letter-spacing="0.06em" dominant-baseline="central">04 · RUNTIME</text>
+  <text x="654" y="77" class="sans" fill="#1f4073" font-size="16" font-weight="700" letter-spacing="-0.02em" dominant-baseline="central">Nectere</text>
+  <text x="654" y="96" class="sans" fill="#38527d" font-size="11.2" font-weight="500" dominant-baseline="central">DAG swarms &amp; 43 agents</text>
+  <text x="654" y="114" class="mono" fill="#415c8a" font-size="9.5" dominant-baseline="central">35 MCP · Cogitamus</text>
 
-    <rect x="444" y="34" width="166" height="92" rx="10" fill="#ffffff" stroke="#d0d7de"/>
-    <text x="462" y="61" fill="#b04019" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="600" letter-spacing="0.06em">03 · GRAMMAR</text>
-    <text x="462" y="84" fill="#161f36" font-size="17" font-weight="650">Fari / faric</text>
-    <text x="462" y="104" fill="#506078" font-size="12.5">Frames &amp; compiler</text>
-
-    <path d="M616 80h26" stroke="#c8d1dc" stroke-width="1.8" stroke-dasharray="3 3"/>
-    <path d="M637 75.5 642 80l-5 4.5" stroke="#7a869a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-
-    <rect x="646" y="34" width="166" height="92" rx="10" fill="#ffffff" stroke="#d0d7de"/>
-    <text x="664" y="61" fill="#0b7365" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="600" letter-spacing="0.06em">04 · RUNTIME</text>
-    <text x="664" y="84" fill="#161f36" font-size="17" font-weight="650">Nectere</text>
-    <text x="664" y="104" fill="#506078" font-size="12.5">Multi-agent swarms</text>
-  </g>
+  <!-- Bottom Drafting Legend Rail -->
+  <line x1="24" y1="154" x2="816" y2="154" stroke="#9ab0d4" stroke-width="0.7"/>
+  <text x="24" y="163" class="mono" fill="#38527d" font-size="8.8" letter-spacing="0.05em" dominant-baseline="central">STACK FLOW: COMLINK -&gt; NEXUM -&gt; FARI -&gt; NECTERE</text>
+  <text x="816" y="163" text-anchor="end" class="mono" fill="#415c8a" font-size="8.8" letter-spacing="0.04em" dominant-baseline="central">SATELLITES: 6 TIER 0 · 2 TIER 1 · 1 INT · 7 EXP · 3 ARCHIVED</text>
 </svg>
