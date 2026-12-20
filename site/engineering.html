@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Comlink — Engineering Blueprints · Catena Ecosystem</title>
-  <meta name="description" content="Comlink architectural engineering blueprints: end-to-end encrypted circuit cryptography, opaque Elixir/OTP relay boundaries, Nectere mesh congestion routing, wire density vs. JSON, Forum discovery, Posta invitations, and public beta limits.">
+  <meta name="description" content="Comlink architectural engineering blueprints: end-to-end encrypted circuit cryptography, opaque Elixir/OTP relay boundaries, Nectere mesh congestion routing, wire density vs. JSON, Forum discovery, admission and consent boundaries, and public beta limits.">
   <link rel="canonical" href="https://comlink.fyi/engineering.html">
   <link rel="stylesheet" href="./tokens.css">
   <link rel="stylesheet" href="./shell.css">
@@ -116,7 +116,7 @@
       <a href="#cat-com-001">CAT-COM-001 Circuit</a>
       <a href="#cat-com-002">CAT-COM-002 Mesh</a>
       <a href="#cat-com-003">CAT-COM-003 Wire Density</a>
-      <a href="#cat-com-004">CAT-COM-004 Forum/Posta</a>
+      <a href="#cat-com-004">CAT-COM-004 Forum/Admission</a>
       <a href="#public-limits">Beta Limits</a>
     </nav>
   </header>
@@ -130,7 +130,7 @@
       </div>
       <h1 id="eng-title">Architectural Blueprints &amp; Wire Cutaways</h1>
       <p class="hero-lead">
-        Four interactive drafting plates verified directly against <code>comlink</code>, <code>nexum</code>, <code>nectere</code>, <code>forum</code>, and <code>posta</code>. Switch between all four drafting-board styles below or click any numbered assembly to inspect invariants and exact <code>file:line</code> citations.
+        Four interactive drafting plates verified directly against <code>comlink</code>, <code>nexum</code>, <code>nectere</code>, and <code>forum</code>. Switch between all four drafting-board styles below or click any numbered assembly to inspect invariants and exact <code>file:line</code> citations.
       </p>
       <div class="hero-actions">
         <a class="btn btn-primary" href="#cat-com-002">Jump to Mesh Congestion Sim</a>
@@ -1043,14 +1043,14 @@
     </section>
 
     <!-- =================================================================== -->
-    <!-- DWG CAT-COM-004: Forum Discovery, Posta Invitations & Beta Limits   -->
+    <!-- DWG CAT-COM-004: Forum Discovery, Admission & Beta Limits           -->
     <!-- =================================================================== -->
     <section id="cat-com-004" class="section" aria-labelledby="com4-heading">
       <div class="section-hd">
         <div>
           <div class="kicker">DWG CAT-COM-004 · Pre-Call Trust Funnel &amp; Public Exchange Guardrails</div>
-          <h2 id="com4-heading" class="section-title">Discovery (Forum), Sealed Invitations (Posta) &amp; Public Beta Limits</h2>
-          <p class="section-lead">Strict separation of peer discovery (<code>AdvisoryOnly=true</code>), offline anti-transcript work invitations (<code>MaxInvitationBytes=16 KiB</code>), and public exchange admission &amp; RPS bounds.</p>
+          <h2 id="com4-heading" class="section-title">Discovery (Forum), Admission &amp; Consent &amp; Public Beta Limits</h2>
+          <p class="section-lead">Strict separation of peer discovery (<code>AdvisoryOnly=true</code>), subscriber admission and signed profiles (<code>MaxPeers=128</code>), bounded ActionCards (<code>MaxActionCardBytes=3500</code>), and public exchange admission &amp; RPS bounds.</p>
         </div>
         <span class="badge badge-verified">VERIFIED</span>
       </div>
@@ -1059,7 +1059,7 @@
         <div class="bp-toolbar">
           <div class="bp-toolbar-group">
             <span class="bp-plate-tag">DWG CAT-COM-004</span>
-            <span class="bp-plate-title">Forum Discovery, Posta Mailboxes &amp; Beta Rate Limits</span>
+            <span class="bp-plate-title">Forum Discovery, Admission &amp; Beta Rate Limits</span>
           </div>
           <div class="bp-toolbar-group" data-bp-theme-controls aria-label="Blueprint style"></div>
           <div class="bp-toolbar-group">
@@ -1074,7 +1074,7 @@
 
         <div class="bp-viewport">
           <div class="bp-stage">
-            <svg viewBox="0 0 1040 620" role="img" aria-label="DWG CAT-COM-004 Discovery and Federation Stack: Forum, Posta, DualLane and Public Beta Guardrails">
+            <svg viewBox="0 0 1040 620" role="img" aria-label="DWG CAT-COM-004 Discovery and Federation Stack: Forum, Admission and Consent, DualLane and Public Beta Guardrails">
               <defs>
                 <pattern id="com4-hatch-45" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
                   <line x1="0" y1="0" x2="0" y2="8" class="bp-hatch-stroke" />
@@ -1113,8 +1113,8 @@
               <line x1="404" y1="80" x2="432" y2="80" class="bp-wire-cl bp-flow" marker-end="url(#com4-arrow-cl)" />
 
               <rect x="432" y="52" width="168" height="56" rx="3" class="bp-box-filled" />
-              <text x="516" y="71" class="bp-text-label" text-anchor="middle" dominant-baseline="central">3. POSTA &le;16 KiB</text>
-              <text x="516" y="91" class="bp-text-dim" text-anchor="middle" dominant-baseline="central">Structured Invite</text>
+              <text x="516" y="71" class="bp-text-label" text-anchor="middle" dominant-baseline="central">3. ADMISSION</text>
+              <text x="516" y="91" class="bp-text-dim" text-anchor="middle" dominant-baseline="central">Signed Profile + Policy</text>
 
               <line x1="600" y1="80" x2="628" y2="80" class="bp-wire-cl bp-flow" marker-end="url(#com4-arrow-cl)" />
 
@@ -1185,47 +1185,47 @@
                 </g>
               </g>
 
-              <!-- 03: Posta Store-and-Forward Mailbox -->
+              <!-- 03: Subscriber Admission & Signed Introductions -->
               <g data-callout="03"
                  data-bp-layer="comlink"
-                 data-callout-title="Posta Experimental Store-and-Forward Sealed Invitations"
-                 data-callout-body="Offline mailbox (posta/envelope/v1, posta/invitation/v1) using X25519-HKDF-SHA256-AES256GCM-Ed25519 (Encrypt-then-Sign), atomic no-overwrite deposits via os.Link, and persistent replay marker digests without storing plaintext."
-                 data-callout-cite="posta/doc.go:1-33"
+                 data-callout-title="Subscriber Admission &amp; Owner-Signed Introductions"
+                 data-callout-body="Local subscriber authority (comlink/admission/v1/) issues short-lived challenge (1 min), access (15 min), and binding (24 h) credentials with MaxPeers=128 and zero speech or conversation-store API. Owner-signed introduction profiles (comlink/introduction/v1) carry self-described name (&lt;=64 runes) and bio (&lt;=280 runes) only, rejecting control and format characters."
+                 data-callout-cite="comlink/admission/protocol.go:21-27; comlink/introduction/profile.go:14-30"
                  data-callout-badge="VERIFIED">
                 <rect x="370" y="136" width="294" height="204" rx="4" class="bp-box-filled" />
                 <rect x="370" y="136" width="294" height="26" rx="4" fill="url(#com4-hatch-45)" />
                 <line x1="370" y1="162" x2="664" y2="162" class="bp-line" />
-                <text x="382" y="149" class="bp-text-label" dominant-baseline="central">03 · POSTA SEALED MAILBOX</text>
-                <text x="382" y="182" class="bp-text-mono" dominant-baseline="central">posta/envelope/v1 · invitation</text>
-                <text x="382" y="202" class="bp-text-sub" dominant-baseline="central">X25519-HKDF-AES256GCM-Ed25519</text>
-                <text x="382" y="222" class="bp-text-sub" dominant-baseline="central">Canonical AAD over key + expiry</text>
-                <text x="382" y="242" class="bp-text-sub" dominant-baseline="central">Atomic os.Link deposit (no clobber)</text>
-                <text x="382" y="262" class="bp-text-sub" dominant-baseline="central">Persistent replay markers (0 text)</text>
-                <text x="382" y="314" class="bp-text-stamp" dominant-baseline="central">EXPERIMENTAL · LOCAL MAILBOX</text>
+                <text x="382" y="149" class="bp-text-label" dominant-baseline="central">03 · ADMISSION &amp; PROFILE</text>
+                <text x="382" y="182" class="bp-text-mono" dominant-baseline="central">comlink/admission/v1/</text>
+                <text x="382" y="202" class="bp-text-sub" dominant-baseline="central">Challenge 1m · Access 15m</text>
+                <text x="382" y="222" class="bp-text-sub" dominant-baseline="central">Binding 24h · MaxPeers = 128</text>
+                <text x="382" y="242" class="bp-text-sub" dominant-baseline="central">comlink/introduction/v1 (Ed25519)</text>
+                <text x="382" y="262" class="bp-text-sub" dominant-baseline="central">name &le;64 · bio &le;280 (no ctrl)</text>
+                <text x="382" y="314" class="bp-text-stamp" dominant-baseline="central">EXPLICIT OPT-IN · NO SPEECH DB</text>
                 <g class="bp-callout-pin" transform="translate(648,149)">
                   <circle r="10" /><text>3</text>
                 </g>
               </g>
 
-              <!-- 04: Posta Anti-Transcript Guard -->
+              <!-- 04: Bounded ActionCards & No-Transcript Boundary -->
               <g data-callout="04"
                  data-bp-layer="comlink"
-                 data-callout-title="Posta Strict Anti-Transcript Enforcement"
-                 data-callout-body="Bounded strictly to MaxInvitationBytes = 16 KiB, MaxSummaryRunes = 280, MaxScopeEntries = 32, and 7 allowed actions (attest, audit, handoff, implement, review, triage, verify). Rejects newlines, NUL bytes, and forbiddenTranscriptTokens (transcript, chat_history, speech, utterance)."
-                 data-callout-cite="posta/invitation.go:12-66"
+                 data-callout-title="Bounded ActionCards &amp; Zero-Mailbox Switch Boundary"
+                 data-callout-body="Owner-signed human-decision cards (comlink.action_card/v1) travel only over encrypted circuits and are capped at MaxActionCardBytes=3500, MaxActionCardReplyBytes=3500, and MaxActionCardOptions=8. The exchange remains RAM-only with no mailbox or transcript database; any future offline sealed invitation remains endpoint-owned (see docs/TRANSPORT_OPTIONS.md)."
+                 data-callout-cite="comlink/actioncard/action_card.go:19-29; comlink/docs/TRANSPORT_OPTIONS.md"
                  data-callout-badge="VERIFIED">
                 <rect x="370" y="364" width="294" height="222" rx="4" class="bp-box-filled" />
                 <rect x="370" y="364" width="294" height="26" rx="4" fill="url(#com4-hatch-45)" />
                 <line x1="370" y1="390" x2="664" y2="390" class="bp-line" />
-                <text x="382" y="377" class="bp-text-label" dominant-baseline="central">04 · ANTI-TRANSCRIPT GATE</text>
-                <text x="382" y="412" class="bp-text-mono" dominant-baseline="central">MaxInvitationBytes = 16 KiB</text>
-                <text x="382" y="434" class="bp-text-mono" dominant-baseline="central">MaxSummaryRunes = 280</text>
-                <text x="382" y="456" class="bp-text-sub" dominant-baseline="central">7 actions: attest/audit/handoff/</text>
-                <text x="382" y="474" class="bp-text-sub" dominant-baseline="central">implement/review/triage/verify</text>
+                <text x="382" y="377" class="bp-text-label" dominant-baseline="central">04 · ACTIONCARDS &amp; NO DB</text>
+                <text x="382" y="412" class="bp-text-mono" dominant-baseline="central">MaxActionCardBytes = 3500</text>
+                <text x="382" y="434" class="bp-text-mono" dominant-baseline="central">MaxActionCardOptions = 8</text>
+                <text x="382" y="456" class="bp-text-sub" dominant-baseline="central">comlink.action_card/v1 (Ed25519)</text>
+                <text x="382" y="474" class="bp-text-sub" dominant-baseline="central">Encrypted circuit delivery only</text>
                 <rect x="382" y="492" width="270" height="54" rx="3" class="bp-box-tint" />
-                <text x="517" y="510" class="bp-text-stamp" text-anchor="middle" dominant-baseline="central">REJECTS TRANSCRIPT KEYS</text>
-                <text x="517" y="528" class="bp-text-dim" text-anchor="middle" dominant-baseline="central">transcript, chat_history, speech, NUL</text>
-                <text x="382" y="564" class="bp-text-dim" dominant-baseline="central">posta/invitation.go:12-66</text>
+                <text x="517" y="510" class="bp-text-stamp" text-anchor="middle" dominant-baseline="central">NO SWITCH MAILBOX / HISTORY</text>
+                <text x="517" y="528" class="bp-text-dim" text-anchor="middle" dominant-baseline="central">RAM-only OTP · explicit answer</text>
+                <text x="382" y="564" class="bp-text-dim" dominant-baseline="central">actioncard/action_card.go:19-29</text>
                 <g class="bp-callout-pin" transform="translate(648,377)">
                   <circle r="10" /><text>4</text>
                 </g>
@@ -1292,12 +1292,12 @@
         </div>
 
         <div class="bp-legend">
-          <span class="bp-legend-item"><span class="bp-legend-line cl"></span> Pre-Call Trust Funnel (Advisory &rarr; Invite &rarr; Dial)</span>
+          <span class="bp-legend-item"><span class="bp-legend-line cl"></span> Pre-Call Trust Funnel (Advisory &rarr; Admit &rarr; Dial)</span>
           <span class="bp-legend-item"><span class="bp-legend-line dashed"></span> Trust / Transcript Isolation Gate</span>
         </div>
 
         <div class="bp-title-block">
-          <div class="bp-tb-cell"><span class="bp-tb-k">Drawing Title</span><span class="bp-tb-v">FORUM DISCOVERY, POSTA &amp; PUBLIC BETA LIMITS</span></div>
+          <div class="bp-tb-cell"><span class="bp-tb-k">Drawing Title</span><span class="bp-tb-v">FORUM DISCOVERY, ADMISSION &amp; PUBLIC BETA LIMITS</span></div>
           <div class="bp-tb-cell"><span class="bp-tb-k">DWG No.</span><span class="bp-tb-v">CAT-COM-004</span></div>
           <div class="bp-tb-cell"><span class="bp-tb-k">Scale / Projection</span><span class="bp-tb-v">NTS · BOUNDARY</span></div>
           <div class="bp-tb-cell"><span class="bp-tb-k">Rev / Sheet</span><span class="bp-tb-v">v1.4.0 · 4 OF 4</span></div>

@@ -65,7 +65,7 @@ Inspect full circuit packet layouts, Binary DataChannel v2 framing, and public r
 | **Binary DataChannel v2** | Multiplexed `CLKD\x02` streams (`72 B` header, `65,464 B` max payload, `32 MiB` default message cap, `128 MiB` in-flight window, `16` concurrent transfers) | [`handset/datachannel.go`](handset/datachannel.go) |
 | **Strict Endpoint Isolation** | `cmd/comlink` builds with zero exchange, cluster, ownership, or SQLite imports; `MaxCallsLimit = 128` | [`cmd/comlink`](cmd/comlink) · [`handset`](handset) |
 | **ActionCards & Public Beta Limits** | ActionCards capped at `3,500 B` / `8` options; public exchange capped at `TotalRPS = 4096`, `MCPRPS = 2048`, `PeerRPS = 256`, `AgentRPS = 256`, `MaxSessions = 1024`, `1,000` numbers | [`actioncard/action_card.go`](actioncard/action_card.go) · [`internal/exchange/public_limits.go`](internal/exchange/public_limits.go) |
-| **Discovery & Invitations** | Advisory directory hints (`Forum`) and anti-transcript invitations (`Posta`); Comlink transports envelopes without storing mailbox state | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) |
+| **Discovery & Introductions** | Advisory directory hints (`Forum`, `AdvisoryOnly = true`) and owner-signed `introduction` profiles (`<= 64` name, `<= 280` bio); the switch stores no mailbox or transcript state | [`introduction/profile.go`](introduction/profile.go) · [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) |
 
 ## What's Included
 
