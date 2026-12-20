@@ -1,0 +1,42 @@
+fari 1
+# Comlink OTP ordinary-vs-terminal cleanup fence drill.
+# Verifies independent state across two party endpoints sharing one role,
+# covering <echo>, <which>, and <refer> replies across <say> and <teach>.
+spawn switch_host
+spawn party_a as terminal
+spawn party_b as terminal
+
+when terminal receives <say> as msg
+    if msg == previous
+        reply <which> "retry"
+    else
+        reply <echo> $msg
+    end
+end
+
+when terminal receives <teach> as ctrl
+    if ctrl == previous
+        reply <refer> "already_closed"
+    else
+        reply <refer> "closed"
+    end
+end
+
+t_a_open = send switch_host to party_a <say> "open"
+t_b_open = send switch_host to party_b <say> "open"
+a_word = await t_a_open
+await t_b_open
+
+# Duplicate ordinary frame on party_a requests clarification (<which> "retry").
+t_a_dup = send switch_host to party_a <say> $a_word
+await t_a_dup
+
+# Terminal hangup closes party_a; repeating hangup reports already_closed,
+# while party_b still processes its own independent close cleanly.
+t_a_close = send switch_host to party_a <teach> "hangup"
+await t_a_close
+
+t_a_close_again = send switch_host to party_a <teach> "hangup"
+t_b_close = send switch_host to party_b <teach> "hangup"
+await t_b_close
+await t_a_close_again

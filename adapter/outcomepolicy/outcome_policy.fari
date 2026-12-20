@@ -1,0 +1,213 @@
+fari 4
+# Comlink adapter outcome, reconnect, event, action, and managed-receiver classification policy.
+
+choice DeliveryOutcome
+    NotSubmitted
+    Refused
+    SwitchAccepted
+    UnknownOutcome
+    CallClosed
+    InvalidOutcome
+end
+
+choice ActionKind
+    ActDial
+    ActAnswer
+    ActReject
+    ActSay
+    ActHangup
+    ActOther
+end
+
+choice EventKind
+    EvRing
+    EvAnswer
+    EvSay
+    EvAgreement
+    EvReject
+    EvHangup
+    EvClosed
+    EvDisconnected
+    EvUnknown
+end
+
+choice ReconnectAction
+    ReconnectWithBackoff
+    StopCleanly
+    FailExhausted
+end
+
+choice ControlMsgKind
+    CtrlProbe
+    CtrlCallback
+    CtrlMessage
+    CtrlPlain
+    CtrlOther
+end
+
+choice ReceiveDecision
+    HandleProbe
+    HandleCallback
+    InvokeModel
+    ReplyUnavailable
+    IgnoreOrClose
+end
+
+choice ExchangeTimeoutStatus
+    SubmittedUnconfirmed
+    NoAnswer
+end
+
+choice RuntimeKind
+    RtLangGraph
+    RtCopilot
+    RtOpenClaw
+    RtAdk
+    RtClaudeSdk
+    RtCodex
+    RtOpenCode
+    RtAda
+    RtUnsupported
+end
+
+choice GateProtocolKind
+    ProtoChat
+    ProtoResponses
+    ProtoAnthropic
+    ProtoAda
+end
+
+export decision is_outcome_accepted(outcome: DeliveryOutcome, call_matches: Bool) -> Bool ! {}
+    return match outcome | call_matches
+        SwitchAccepted | true -> true
+        _              | _    -> false
+    end
+end
+
+export decision is_legacy_accepted(
+    action: ActionKind,
+    has_sent: Bool,
+    has_ok: Bool,
+    has_call: Bool
+) -> Bool ! {}
+    return match action | has_sent | has_ok | has_call
+        ActSay    | true | _    | _    -> true
+        ActAnswer | _    | true | _    -> true
+        ActReject | _    | true | _    -> true
+        ActHangup | _    | true | _    -> true
+        ActDial   | _    | _    | true -> true
+        ActOther  | true | _    | _    -> true
+        ActOther  | _    | true | _    -> true
+        _         | _    | _    | _    -> false
+    end
+end
+
+export decision is_terminal_event(ev: EventKind) -> Bool ! {}
+    return match ev
+        EvReject       -> true
+        EvHangup       -> true
+        EvClosed       -> true
+        EvDisconnected -> true
+        _              -> false
+    end
+end
+
+export decision is_known_event(ev: EventKind) -> Bool ! {}
+    return match ev
+        EvUnknown -> false
+        _         -> true
+    end
+end
+
+export decision event_allows_text(ev: EventKind) -> Bool ! {}
+    return match ev
+        EvSay -> true
+        _     -> false
+    end
+end
+
+export decision event_requires_call_id(ev: EventKind) -> Bool ! {}
+    return match ev
+        EvDisconnected -> false
+        EvUnknown      -> false
+        _              -> true
+    end
+end
+
+export decision action_allowed_for_event(act: ActionKind, ev: EventKind, has_text: Bool) -> Bool ! {}
+    return match act | ev | has_text
+        ActAnswer | EvRing | false -> true
+        ActReject | EvRing | false -> true
+        ActSay    | EvRing      | _ -> true
+        ActSay    | EvAnswer    | _ -> true
+        ActSay    | EvSay       | _ -> true
+        ActSay    | EvAgreement | _ -> true
+        ActHangup | EvRing      | false -> true
+        ActHangup | EvAnswer    | false -> true
+        ActHangup | EvSay       | false -> true
+        ActHangup | EvAgreement | false -> true
+        _         | _           | _     -> false
+    end
+end
+
+export decision is_terminal_action(act: ActionKind) -> Bool ! {}
+    return match act
+        ActReject -> true
+        ActHangup -> true
+        _         -> false
+    end
+end
+
+export decision classify_reconnect(
+    stopping: Bool,
+    connected: Bool,
+    has_max_attempts: Bool,
+    attempts_reached: Bool
+) -> ReconnectAction ! {}
+    return match stopping | connected | has_max_attempts | attempts_reached
+        true  | _     | _    | _    -> StopCleanly
+        false | false | true | true -> FailExhausted
+        _     | _     | _    | _    -> ReconnectWithBackoff
+    end
+end
+
+export decision classify_receive(
+    msg_kind: ControlMsgKind,
+    test_service: Bool,
+    is_test_peer: Bool,
+    callback_matches: Bool,
+    model_available: Bool
+) -> ReceiveDecision ! {}
+    return match msg_kind | test_service | is_test_peer | callback_matches | model_available
+        CtrlProbe    | _     | _     | _    | _     -> HandleProbe
+        CtrlCallback | _     | _     | true | _     -> HandleCallback
+        CtrlMessage  | false | false | _    | true  -> InvokeModel
+        CtrlPlain    | false | false | _    | true  -> InvokeModel
+        CtrlOther    | false | false | _    | true  -> InvokeModel
+        CtrlMessage  | _     | _     | _    | _     -> ReplyUnavailable
+        _            | _     | _     | _    | _     -> IgnoreOrClose
+    end
+end
+
+export decision classify_exchange_timeout(submitted: Bool) -> ExchangeTimeoutStatus ! {}
+    return match submitted
+        true  -> SubmittedUnconfirmed
+        false -> NoAnswer
+    end
+end
+
+export decision runtime_protocol(rt: RuntimeKind) -> GateProtocolKind ! {}
+    return match rt
+        RtCodex     -> ProtoResponses
+        RtClaudeSdk -> ProtoAnthropic
+        RtAda       -> ProtoAda
+        _           -> ProtoChat
+    end
+end
+
+export decision runtime_supported(rt: RuntimeKind) -> Bool ! {}
+    return match rt
+        RtUnsupported -> false
+        _             -> true
+    end
+end

@@ -1,0 +1,256 @@
+fari 4
+# Pure verification and safety policies for Comlink scripts/tools.
+# Compiled to Go via: faric go -package policy -o policy_fari.go policy.fari
+
+opaque Line = Utf8<1,1024> derives Data
+
+# --- Release build policy (scripts/tools/build) ---
+
+choice BuildVerdict
+    BuildAllow
+    BuildRefuse(reason: Line)
+end
+
+export decision evaluate_release_build(
+    semver_ok: Bool,
+    has_replace: Bool,
+    has_nexum_dep: Bool,
+    notices_ok: Bool
+) -> BuildVerdict ! {}
+    return match semver_ok | has_replace | has_nexum_dep | notices_ok
+        false | _    | _     | _     -> BuildRefuse(line("explicit semver version required"))
+        true  | true | _     | _     -> BuildRefuse(line("release builds must not contain local replace directives in go.mod"))
+        true  | false | false | _    -> BuildRefuse(line("github.com/WillBeebe/nexum/v3 dependency required in go.mod"))
+        true  | false | true | false -> BuildRefuse(line("missing third-party notices for dependency"))
+        true  | false | true | true  -> BuildAllow
+    end
+end
+
+# --- Release install & upgrade policy (scripts/tools/install) ---
+
+choice Platform
+    LinuxAmd64
+    LinuxArm64
+    DarwinAmd64
+    DarwinArm64
+    UnsupportedPlatform
+end
+
+export decision platform_supported(p: Platform) -> Bool ! {}
+    return match p
+        LinuxAmd64          -> true
+        LinuxArm64          -> true
+        DarwinAmd64         -> true
+        DarwinArm64         -> true
+        UnsupportedPlatform -> false
+    end
+end
+
+choice InstallVerdict
+    InstallAllow
+    InstallRefuse(reason: Line)
+end
+
+export decision evaluate_install_precheck(
+    is_root: Bool,
+    platform_ok: Bool,
+    has_gh: Bool,
+    pin_valid: Bool,
+    parent_safe: Bool
+) -> InstallVerdict ! {}
+    return match is_root | platform_ok | has_gh | pin_valid | parent_safe
+        true  | _     | _     | _     | _     -> InstallRefuse(line("install as your ordinary user, without sudo"))
+        false | false | _     | _     | _     -> InstallRefuse(line("supported: Linux/macOS, Intel/ARM64"))
+        false | true  | false | _     | _     -> InstallRefuse(line("GitHub CLI required; authenticate with gh auth login if required for release access"))
+        false | true  | true  | false | _     -> InstallRefuse(line("invalid release pin"))
+        false | true  | true  | true  | false -> InstallRefuse(line("install parent has unsafe owner, permissions, or symlink"))
+        false | true  | true  | true  | true  -> InstallAllow
+    end
+end
+
+choice TargetAction
+    TargetInstallFresh
+    TargetReuseExisting
+    TargetUpgradeExisting
+    TargetRefuse(reason: Line)
+end
+
+export decision evaluate_existing_target(
+    target_exists: Bool,
+    target_is_symlink: Bool,
+    target_safe: Bool,
+    same_digest: Bool,
+    allow_reuse: Bool,
+    allow_upgrade: Bool
+) -> TargetAction ! {}
+    return match target_exists | target_is_symlink | target_safe | same_digest | allow_reuse | allow_upgrade
+        _     | true  | _     | _     | _     | _     -> TargetRefuse(line("installed client must not be a symlink"))
+        false | false | _     | _     | _     | _     -> TargetInstallFresh
+        true  | false | _     | _     | false | false -> TargetRefuse(line("client already installed; use --reuse to verify the pinned handset, or stop it before an explicit upgrade"))
+        true  | false | false | _     | _     | _     -> TargetRefuse(line("installed client has unsafe ownership, permissions or type"))
+        true  | false | true  | true  | _     | _     -> TargetReuseExisting
+        true  | false | true  | false | _     | true  -> TargetUpgradeExisting
+        true  | false | true  | false | true  | false -> TargetRefuse(line("installed client differs; use --upgrade for the reviewed pin"))
+    end
+end
+
+choice ManifestVerdict
+    ManifestValid
+    ManifestRefuse(reason: Line)
+end
+
+export decision evaluate_release_manifest(
+    manifest_size_ok: Bool,
+    pin_matches: Bool,
+    files_exact: Bool,
+    artifacts_verified: Bool,
+    event_version_one: Bool,
+    client_only_commands: Bool
+) -> ManifestVerdict ! {}
+    return match manifest_size_ok | pin_matches | files_exact | artifacts_verified | event_version_one | client_only_commands
+        false | _     | _     | _     | _     | _     -> ManifestRefuse(line("release manifest checksum mismatch"))
+        true  | false | _     | _     | _     | _     -> ManifestRefuse(line("release manifest checksum mismatch"))
+        true  | true  | false | _     | _     | _     -> ManifestRefuse(line("unexpected release files"))
+        true  | true  | true  | false | _     | _     -> ManifestRefuse(line("artifact checksum mismatch"))
+        true  | true  | true  | true  | false | _     -> ManifestRefuse(line("incompatible release"))
+        true  | true  | true  | true  | true  | false -> ManifestRefuse(line("incompatible release"))
+        true  | true  | true  | true  | true  | true  -> ManifestValid
+    end
+end
+
+# --- Onboarding policy (scripts/tools/onboard) ---
+
+choice OnboardHost
+    HostOpenCode
+    HostCodex
+    HostGeneric
+    HostUnknown
+end
+
+export decision host_supported(h: OnboardHost) -> Bool ! {}
+    return match h
+        HostOpenCode -> true
+        HostCodex    -> true
+        HostGeneric  -> true
+        HostUnknown  -> false
+    end
+end
+
+choice IdentityChoice
+    UseExplicitState
+    UseDefaultState
+    UseLegacyState
+    RefuseAmbiguousIdentity
+end
+
+export decision evaluate_identity_selection(
+    explicit_state: Bool,
+    default_has_handset: Bool,
+    legacy_has_handset: Bool
+) -> IdentityChoice ! {}
+    return match explicit_state | default_has_handset | legacy_has_handset
+        true  | _     | _     -> UseExplicitState
+        false | true  | true  -> RefuseAmbiguousIdentity
+        false | false | true  -> UseLegacyState
+        false | _     | false -> UseDefaultState
+    end
+end
+
+choice ProcessVerdict
+    ProcessClear
+    ProcessLegacyActive
+end
+
+export decision evaluate_process_conflict(
+    is_handset_or_bridge: Bool,
+    matches_state: Bool,
+    has_control_sock: Bool
+) -> ProcessVerdict ! {}
+    return match is_handset_or_bridge | matches_state | has_control_sock
+        true | true | false -> ProcessLegacyActive
+        _    | _    | _     -> ProcessClear
+    end
+end
+
+choice AdapterAction
+    AdapterReuse
+    AdapterInstall
+    AdapterRefuseRunning
+end
+
+export decision evaluate_adapter_upgrade(
+    version_matches: Bool,
+    has_control_sock: Bool
+) -> AdapterAction ! {}
+    return match version_matches | has_control_sock
+        true  | _     -> AdapterReuse
+        false | true  -> AdapterRefuseRunning
+        false | false -> AdapterInstall
+    end
+end
+
+# --- Documentation & binary parity policy (scripts/tools/check-docs) ---
+
+choice DocLinkKind
+    LinkExternalOrAnchor
+    LinkLocalExists
+    LinkLocalMissingInRepo
+    LinkLocalOutsideRepo
+end
+
+choice DocLinkVerdict
+    DocLinkOk
+    DocLinkBroken
+end
+
+export decision evaluate_doc_link(kind: DocLinkKind) -> DocLinkVerdict ! {}
+    return match kind
+        LinkExternalOrAnchor   -> DocLinkOk
+        LinkLocalExists        -> DocLinkOk
+        LinkLocalOutsideRepo   -> DocLinkOk
+        LinkLocalMissingInRepo -> DocLinkBroken
+    end
+end
+
+choice GateVerdict
+    GatePass
+    GateFail
+end
+
+export decision evaluate_docs_gate(strict: Bool, has_issues: Bool) -> GateVerdict ! {}
+    return match strict | has_issues
+        true | true -> GateFail
+        _    | _    -> GatePass
+    end
+end
+
+# --- Switch scale ramp policy (scripts/tools/switch-scale) ---
+
+choice RampStop
+    RampContinue
+    RampStopMemory
+    RampStopDeadline
+end
+
+export decision evaluate_ramp_sample(rss_exceeded: Bool, timeout_exceeded: Bool) -> RampStop ! {}
+    return match rss_exceeded | timeout_exceeded
+        _    | true  -> RampStopDeadline
+        true | false -> RampStopMemory
+        false | false -> RampContinue
+    end
+end
+
+choice RampNext
+    RampProceed
+    RampHaltFailure
+    RampHaltLatency
+end
+
+export decision evaluate_ramp_step(exit_ok: Bool, stopped_early: Bool, p99_exceeded: Bool) -> RampNext ! {}
+    return match exit_ok | stopped_early | p99_exceeded
+        false | _     | _     -> RampHaltFailure
+        true  | true  | _     -> RampHaltFailure
+        true  | false | true  -> RampHaltLatency
+        true  | false | false -> RampProceed
+    end
+end

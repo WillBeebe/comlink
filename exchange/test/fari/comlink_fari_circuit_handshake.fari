@@ -1,0 +1,37 @@
+fari 1
+# Comlink OTP circuit handshake, per-sender replay detection, and ack drill.
+# Exercises <say> and <teach> handlers plus per-sender history isolation on one role.
+spawn caller
+spawn peer_caller
+spawn callee as endpoint
+
+when endpoint receives <say> as frame
+    if frame == previous
+        reply <refer> "replay"
+    else
+        reply <echo> $frame
+    end
+end
+
+when endpoint receives <teach> as signal
+    if signal != previous
+        reply <echo> $signal
+    else
+        reply <refer> "ack_dup"
+    end
+end
+
+t_dial = send caller to callee <say> "dial"
+dial_reply = await t_dial
+
+# Same sender repeating the same frame triggers replay detection.
+t_replay = send caller to callee <say> $dial_reply
+await t_replay
+
+# Independent sender sending the identical payload is isolated from caller's history.
+t_peer = send peer_caller to callee <say> "dial"
+await t_peer
+
+# Control/teach turn advances caller's per-sender history cleanly.
+t_ack = send caller to callee <teach> "accept"
+await t_ack

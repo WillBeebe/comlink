@@ -1,0 +1,32 @@
+fari 1
+# Comlink OTP multi-call concurrent routing drill.
+# Submits three independent circuit frames in flight before awaiting any,
+# joins them out of submission order, then verifies per-circuit state isolation.
+spawn hub
+spawn circuit_a as relay
+spawn circuit_b as relay
+spawn circuit_c as relay
+
+when relay receives <say> as payload
+    if payload == previous
+        reply <refer> "dup"
+    else
+        reply <echo> $payload
+    end
+end
+
+t_a = send hub to circuit_a <say> "alpha"
+t_b = send hub to circuit_b <say> "beta"
+t_c = send hub to circuit_c <say> "gamma"
+
+await t_c
+heard_b = await t_b
+heard_a = await t_a
+
+# Repeating heard_a on circuit_a hits its per-sender history; forwarding heard_b
+# to circuit_c succeeds as a fresh frame because circuit_c last saw "gamma".
+t_a_dup = send hub to circuit_a <say> $heard_a
+t_c_cross = send hub to circuit_c <say> $heard_b
+
+await t_c_cross
+await t_a_dup

@@ -21,7 +21,7 @@ The module pins Nexum v3.2.0 (public Go module; see [COLLABORATION.md](../COLLAB
 From the client root, verify all five with:
 
 ```sh
-python3 examples/check-collaboration.py
+cd examples && go run ./check-collaboration
 ```
 
 No local Nexum source override is required. For local development, the checker

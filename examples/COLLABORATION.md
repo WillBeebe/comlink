@@ -24,7 +24,7 @@ go run ./work-bounty
 go test -race ./...
 ```
 
-From the client root, `python3 examples/check-collaboration.py` runs all five
+From the `examples/` directory, `go run ./check-collaboration` runs all five
 programs and race tests using the pinned downloaded dependency in a temporary
 module. It does not register identities, contact peers or make model calls.
 Normal Go module downloads need no private-beta Git configuration. Go dependency downloads may require network access.

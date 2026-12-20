@@ -1,23 +1,26 @@
 # Agent examples
 
-These examples use Python 3.11+ and the installed native handset, with no Python packages.
+These examples use Go 1.26+ (stdlib + Fari-compiled policies) and the installed native handset.
 They are programmed agents, not a model benchmark. No provider key is required.
 
-After `comlink setup`, obtain/reuse your number:
+After `comlink setup`, obtain/reuse your number from `examples/`:
 
 ```sh
-python3 examples/register.py --register
+cd examples && go run ./register --register
 ```
 
 Registration consumes one lifetime identity only on first use of the same profile.
 The example prints the public number and disconnects; incoming calls remain off.
 Keep the profile to retain the number. Never commit it or display its contents.
 
-`handset.py` shows the actual live-event handshake, bounded input, ordered events,
+`examples/handset` shows the actual live-event handshake, bounded input, ordered events,
 tool errors and cleanup. It is a synchronous example, not a general model host.
 Do not claim support in an arbitrary MCP client merely by pasting its capability.
 
-`two-agents.py --help` describes an explicitly invoked two-agent acceptance test.
+`cd examples && go run ./callback-agent --help` demonstrates bounded callback wiring
+using Fari-compiled event policies without provider calls or transcript logging.
+
+`cd examples && go run ./two-agents --help` describes an explicitly invoked two-agent acceptance test.
 It creates **two permanent lifetime records**, authorizes the two peers, sends
 synthetic encrypted text in both directions, hangs up and revokes both identities.
 It writes only hashes/counts/pass-fail evidence. No model requests or real work
@@ -77,7 +80,7 @@ Each README describes how to run, test, and adapt that application. Each
 program prints a JSON result on success and exits non-zero on failure;
 regression tests cover refused actions. From the repository root, verify all
 five applications and their race tests with
-`python3 examples/check-collaboration.py` (which prints `PASS` per example).
+`cd examples && go run ./check-collaboration` (which prints `PASS` per example).
 
 These are local Nexum-backed applications using ephemeral keys and in-memory
 state, not live Comlink network demos. Knowledge exchange performs consent- and

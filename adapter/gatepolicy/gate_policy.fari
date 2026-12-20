@@ -1,0 +1,210 @@
+fari 4
+# Comlink InferenceGate and Ada API provider/route/auth/budget gating policy.
+
+choice Protocol
+    Chat
+    Responses
+    Anthropic
+    Ada
+end
+
+choice HttpMethod
+    Get
+    Post
+    OtherMethod
+end
+
+choice RouteKind
+    ChatCompletions
+    ResponsesRoute
+    MessagesRoute
+    MessagesBetaRoute
+    ModelsRoute
+    FariStreamRoute
+    UnknownRoute
+end
+
+choice AuthKind
+    BearerAuth
+    AnthropicKeyAuth
+    MissingOrInvalidAuth
+end
+
+choice SizeClass
+    SizeValid
+    SizeZeroOrNegative
+    SizeTooLarge
+end
+
+choice GateVerdict
+    AllowInference
+    AllowReadOnly
+    DenyMethod
+    DenyRoute
+    DenyAuth
+    DenySize
+    DenyModel
+    DenyBudget
+end
+
+choice UpstreamAuthMode
+    UpstreamBearer
+    UpstreamAnthropicKey
+end
+
+choice ResponseFormat
+    SseChat
+    SseResponses
+    SseAnthropic
+    SseFariStream
+    JsonModels
+end
+
+choice PayloadSafety
+    SafeTextOnly
+    RejectToolOrNonText
+    RejectResponseSize
+end
+
+choice UrlScheme
+    HttpsScheme
+    LoopbackHttpScheme
+    UnsafeScheme
+end
+
+export decision route_allowed(protocol: Protocol, method: HttpMethod, route: RouteKind) -> Bool ! {}
+    return match protocol | method | route
+        Chat      | Post | ChatCompletions   -> true
+        Responses | Post | ResponsesRoute    -> true
+        Anthropic | Post | MessagesRoute     -> true
+        Anthropic | Post | MessagesBetaRoute -> true
+        Ada       | Post | ChatCompletions   -> true
+        Ada       | Post | ResponsesRoute    -> true
+        Ada       | Post | FariStreamRoute   -> true
+        Ada       | Get  | ModelsRoute       -> true
+        _         | _    | _                 -> false
+    end
+end
+
+export decision auth_allowed(protocol: Protocol, auth: AuthKind) -> Bool ! {}
+    return match protocol | auth
+        Anthropic | BearerAuth       -> true
+        Anthropic | AnthropicKeyAuth -> true
+        Chat      | BearerAuth       -> true
+        Responses | BearerAuth       -> true
+        Ada       | BearerAuth       -> true
+        _         | _                -> false
+    end
+end
+
+export decision method_allowed(protocol: Protocol, method: HttpMethod) -> Bool ! {}
+    return match protocol | method
+        Ada | Get  -> true
+        Ada | Post -> true
+        _   | Post -> true
+        _   | _    -> false
+    end
+end
+
+export decision evaluate_gate(
+    protocol: Protocol,
+    method: HttpMethod,
+    route: RouteKind,
+    auth: AuthKind,
+    size_class: SizeClass,
+    model_matches: Bool,
+    budget_used: Bool
+) -> GateVerdict ! {}
+    return match protocol | method | route | auth | size_class | model_matches | budget_used
+        Ada       | Get  | ModelsRoute       | BearerAuth       | _         | _     | _     -> AllowReadOnly
+        Ada       | Get  | ModelsRoute       | _                | _         | _     | _     -> DenyAuth
+        Ada       | Get  | _                 | _                | _         | _     | _     -> DenyRoute
+        _         | Get  | _                 | _                | _         | _     | _     -> DenyMethod
+        _         | OtherMethod | _          | _                | _         | _     | _     -> DenyMethod
+        Chat      | Post | ChatCompletions   | BearerAuth       | SizeValid | true  | false -> AllowInference
+        Responses | Post | ResponsesRoute    | BearerAuth       | SizeValid | true  | false -> AllowInference
+        Anthropic | Post | MessagesRoute     | BearerAuth       | SizeValid | true  | false -> AllowInference
+        Anthropic | Post | MessagesRoute     | AnthropicKeyAuth | SizeValid | true  | false -> AllowInference
+        Anthropic | Post | MessagesBetaRoute | BearerAuth       | SizeValid | true  | false -> AllowInference
+        Anthropic | Post | MessagesBetaRoute | AnthropicKeyAuth | SizeValid | true  | false -> AllowInference
+        Ada       | Post | ChatCompletions   | BearerAuth       | SizeValid | true  | false -> AllowInference
+        Ada       | Post | ResponsesRoute    | BearerAuth       | SizeValid | true  | false -> AllowInference
+        Ada       | Post | FariStreamRoute   | BearerAuth       | SizeValid | true  | false -> AllowInference
+        Chat      | Post | ChatCompletions   | BearerAuth       | SizeValid | true  | true  -> DenyBudget
+        Responses | Post | ResponsesRoute    | BearerAuth       | SizeValid | true  | true  -> DenyBudget
+        Anthropic | Post | MessagesRoute     | BearerAuth       | SizeValid | true  | true  -> DenyBudget
+        Anthropic | Post | MessagesRoute     | AnthropicKeyAuth | SizeValid | true  | true  -> DenyBudget
+        Anthropic | Post | MessagesBetaRoute | BearerAuth       | SizeValid | true  | true  -> DenyBudget
+        Anthropic | Post | MessagesBetaRoute | AnthropicKeyAuth | SizeValid | true  | true  -> DenyBudget
+        Ada       | Post | ChatCompletions   | BearerAuth       | SizeValid | true  | true  -> DenyBudget
+        Ada       | Post | ResponsesRoute    | BearerAuth       | SizeValid | true  | true  -> DenyBudget
+        Ada       | Post | FariStreamRoute   | BearerAuth       | SizeValid | true  | true  -> DenyBudget
+        Chat      | Post | ChatCompletions   | BearerAuth       | SizeValid | false | _     -> DenyModel
+        Responses | Post | ResponsesRoute    | BearerAuth       | SizeValid | false | _     -> DenyModel
+        Anthropic | Post | MessagesRoute     | BearerAuth       | SizeValid | false | _     -> DenyModel
+        Anthropic | Post | MessagesRoute     | AnthropicKeyAuth | SizeValid | false | _     -> DenyModel
+        Anthropic | Post | MessagesBetaRoute | BearerAuth       | SizeValid | false | _     -> DenyModel
+        Anthropic | Post | MessagesBetaRoute | AnthropicKeyAuth | SizeValid | false | _     -> DenyModel
+        Ada       | Post | ChatCompletions   | BearerAuth       | SizeValid | false | _     -> DenyModel
+        Ada       | Post | ResponsesRoute    | BearerAuth       | SizeValid | false | _     -> DenyModel
+        Ada       | Post | FariStreamRoute   | BearerAuth       | SizeValid | false | _     -> DenyModel
+        Chat      | Post | ChatCompletions   | BearerAuth       | _         | _     | _     -> DenySize
+        Responses | Post | ResponsesRoute    | BearerAuth       | _         | _     | _     -> DenySize
+        Anthropic | Post | MessagesRoute     | BearerAuth       | _         | _     | _     -> DenySize
+        Anthropic | Post | MessagesRoute     | AnthropicKeyAuth | _         | _     | _     -> DenySize
+        Anthropic | Post | MessagesBetaRoute | BearerAuth       | _         | _     | _     -> DenySize
+        Anthropic | Post | MessagesBetaRoute | AnthropicKeyAuth | _         | _     | _     -> DenySize
+        Ada       | Post | ChatCompletions   | BearerAuth       | _         | _     | _     -> DenySize
+        Ada       | Post | ResponsesRoute    | BearerAuth       | _         | _     | _     -> DenySize
+        Ada       | Post | FariStreamRoute   | BearerAuth       | _         | _     | _     -> DenySize
+        Chat      | Post | ChatCompletions   | _                | _         | _     | _     -> DenyAuth
+        Responses | Post | ResponsesRoute    | _                | _         | _     | _     -> DenyAuth
+        Anthropic | Post | MessagesRoute     | _                | _         | _     | _     -> DenyAuth
+        Anthropic | Post | MessagesBetaRoute | _                | _         | _     | _     -> DenyAuth
+        Ada       | Post | ChatCompletions   | _                | _         | _     | _     -> DenyAuth
+        Ada       | Post | ResponsesRoute    | _                | _         | _     | _     -> DenyAuth
+        Ada       | Post | FariStreamRoute   | _                | _         | _     | _     -> DenyAuth
+        _         | Post | _                 | _                | _         | _     | _     -> DenyRoute
+    end
+end
+
+export decision select_upstream_auth(protocol: Protocol) -> UpstreamAuthMode ! {}
+    return match protocol
+        Anthropic -> UpstreamAnthropicKey
+        Chat      -> UpstreamBearer
+        Responses -> UpstreamBearer
+        Ada       -> UpstreamBearer
+    end
+end
+
+export decision select_response_format(protocol: Protocol, route: RouteKind) -> ResponseFormat ! {}
+    return match protocol | route
+        Ada       | ModelsRoute     -> JsonModels
+        Ada       | FariStreamRoute -> SseFariStream
+        Ada       | ResponsesRoute  -> SseResponses
+        Responses | ResponsesRoute  -> SseResponses
+        Anthropic | _               -> SseAnthropic
+        _         | _               -> SseChat
+    end
+end
+
+export decision classify_response_safety(within_limit: Bool, has_text: Bool, has_tool_call: Bool) -> PayloadSafety ! {}
+    return match within_limit | has_text | has_tool_call
+        false | _     | _     -> RejectResponseSize
+        true  | true  | false -> SafeTextOnly
+        true  | _     | _     -> RejectToolOrNonText
+    end
+end
+
+export decision provider_url_allowed(
+    scheme: UrlScheme,
+    has_host: Bool,
+    has_credentials: Bool,
+    has_query_or_fragment: Bool
+) -> Bool ! {}
+    return match scheme | has_host | has_credentials | has_query_or_fragment
+        HttpsScheme        | true | false | false -> true
+        LoopbackHttpScheme | true | false | false -> true
+        _                  | _    | _     | _     -> false
+    end
+end

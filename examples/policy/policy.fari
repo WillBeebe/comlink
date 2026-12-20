@@ -1,0 +1,196 @@
+fari 4
+# Pure verification and safety policies for Comlink examples.
+# Compiled to Go via: faric go -package policy -o policy_fari.go policy.fari
+
+opaque Line = Utf8<1,1024> derives Data
+
+# --- MCP Handset event & protocol policy (examples/handset, examples/two-agents) ---
+
+choice NotificationMethod
+    MethodNone
+    MethodToolsListChanged
+    MethodPingWithId
+    MethodComlinkEvent
+    MethodOther
+end
+
+choice NotificationAction
+    NotNotification
+    IgnoreNotification
+    ReplyPing
+    RecordEvent
+    RejectNotification
+end
+
+export decision evaluate_notification(method: NotificationMethod) -> NotificationAction ! {}
+    return match method
+        MethodNone             -> NotNotification
+        MethodToolsListChanged -> IgnoreNotification
+        MethodPingWithId       -> ReplyPing
+        MethodComlinkEvent     -> RecordEvent
+        MethodOther            -> RejectNotification
+    end
+end
+
+choice EventVerdict
+    EventAccept
+    EventReject
+end
+
+export decision evaluate_event_frame(
+    version_is_one: Bool,
+    seq_expected: Bool,
+    queue_has_room: Bool
+) -> EventVerdict ! {}
+    return match version_is_one | seq_expected | queue_has_room
+        true | true | true -> EventAccept
+        _    | _    | _    -> EventReject
+    end
+end
+
+choice ToolSetVerdict
+    ToolSetAccept
+    ToolSetReject
+end
+
+export decision evaluate_tool_set(
+    has_all_core: Bool,
+    exact_core_only: Bool,
+    require_exact: Bool
+) -> ToolSetVerdict ! {}
+    return match has_all_core | exact_core_only | require_exact
+        false | _     | _     -> ToolSetReject
+        true  | false | true  -> ToolSetReject
+        true  | true  | true  -> ToolSetAccept
+        true  | _     | false -> ToolSetAccept
+    end
+end
+
+# --- Callback agent decision policy (examples/callback-agent) ---
+
+choice CallEventKind
+    CallEventRing
+    CallEventSay
+    CallEventAnswer
+    CallEventClosed
+    CallEventOther
+end
+
+choice CallbackPlan
+    PlanNone
+    PlanAnswer
+    PlanReplyAndHangup
+    PlanGreet
+end
+
+export decision evaluate_callback_action(
+    kind: CallEventKind,
+    peer_allowed: Bool
+) -> CallbackPlan ! {}
+    return match kind | peer_allowed
+        _               | false -> PlanNone
+        CallEventRing   | true  -> PlanAnswer
+        CallEventSay    | true  -> PlanReplyAndHangup
+        CallEventAnswer | true  -> PlanGreet
+        CallEventClosed | true  -> PlanNone
+        CallEventOther  | true  -> PlanNone
+    end
+end
+
+# --- Public two-agent acceptance policy (examples/two-agents) ---
+
+choice EndpointScheme
+    SchemeHTTPS
+    SchemeHTTP
+    SchemeOther
+end
+
+choice EndpointVerdict
+    EndpointAccept
+    EndpointReject(reason: Line)
+end
+
+export decision evaluate_endpoint(
+    scheme: EndpointScheme,
+    is_loopback: Bool,
+    path_is_mcp: Bool,
+    has_query_or_fragment: Bool,
+    has_userinfo: Bool,
+    has_host: Bool
+) -> EndpointVerdict ! {}
+    return match scheme | is_loopback | path_is_mcp | has_query_or_fragment | has_userinfo | has_host
+        _           | _     | false | _     | _     | _     -> EndpointReject(line("endpoint path must be /mcp"))
+        _           | _     | true  | true  | _     | _     -> EndpointReject(line("endpoint must not have query or fragment"))
+        _           | _     | true  | false | true  | _     -> EndpointReject(line("endpoint must not include userinfo"))
+        _           | _     | true  | false | false | false -> EndpointReject(line("endpoint host required"))
+        SchemeHTTPS | _     | true  | false | false | true  -> EndpointAccept
+        SchemeHTTP  | true  | true  | false | false | true  -> EndpointAccept
+        SchemeHTTP  | false | true  | false | false | true  -> EndpointReject(line("http endpoint allowed only on loopback"))
+        SchemeOther | _     | true  | false | false | true  -> EndpointReject(line("unsupported endpoint scheme"))
+    end
+end
+
+choice CleanupVerdict
+    CleanupRemoveTemp
+    CleanupPreserveForReview
+end
+
+export decision evaluate_cleanup(
+    all_revoked_or_absent: Bool,
+    handset_cleanup_failed: Bool
+) -> CleanupVerdict ! {}
+    return match all_revoked_or_absent | handset_cleanup_failed
+        true  | false -> CleanupRemoveTemp
+        _     | _     -> CleanupPreserveForReview
+    end
+end
+
+# --- Collaboration verifier policy (examples/check-collaboration) ---
+
+choice CollaborationExample
+    ExWorkBounty
+    ExComputeLease
+    ExDelegation
+    ExKnowledgeExchange
+    ExCollectiveFund
+    ExUnknown
+end
+
+choice SourceVerdict
+    SourceClean
+    SourceReject(reason: Line)
+end
+
+export decision evaluate_nexum_source(
+    module_path_matches: Bool,
+    has_replace: Bool
+) -> SourceVerdict ! {}
+    return match module_path_matches | has_replace
+        false | _    -> SourceReject(line("nexum source module path mismatch"))
+        true  | true -> SourceReject(line("nexum source must have no replace directives"))
+        true  | false -> SourceClean
+    end
+end
+
+choice ReportVerdict
+    ReportPass
+    ReportReject(reason: Line)
+end
+
+export decision evaluate_example_report(
+    example: CollaborationExample,
+    identity_matches: Bool,
+    status_accepted: Bool
+) -> ReportVerdict ! {}
+    return match example | identity_matches | status_accepted
+        ExUnknown           | _     | _     -> ReportReject(line("unknown collaboration example"))
+        _                   | false | _     -> ReportReject(line("wrong result identity"))
+        ExWorkBounty        | true  | false -> ReportReject(line("agreement was not accepted"))
+        ExComputeLease      | true  | false -> ReportReject(line("agreement was not accepted"))
+        ExWorkBounty        | true  | true  -> ReportPass
+        ExComputeLease      | true  | true  -> ReportPass
+        ExDelegation        | true  | _     -> ReportPass
+        ExKnowledgeExchange | true  | _     -> ReportPass
+        ExCollectiveFund    | true  | _     -> ReportPass
+    end
+end

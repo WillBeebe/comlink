@@ -2,7 +2,7 @@
 # Unified local & CI verification gate for Comlink.
 # Runs Go fmt/vet, client dependency isolation check, binary builds,
 # Elixir/OTP switch ExUnit + escript build, real-BEAM Go -race tests,
-# Python adapter tests, Go example tests, and documentation link/parity checks.
+# Go example suites, Go scripts/tools & Fari policy tests, and documentation link/parity checks.
 #
 # Usage:
 #   scripts/verify.sh          # full suite (including real-BEAM Go tests)
@@ -44,8 +44,8 @@ if [ -f "$ROOT/exchange/comlink_switch" ]; then
   cp -p "$ROOT/exchange/comlink_switch" "$SWITCH_BAK"
 fi
 
-echo "==> [1/8] Go formatting (public packages, cmd, internal, media, decisions, obligations)"
-unformatted="$(gofmt -l admission introduction delivery actioncard events handset cmd internal media decisions obligations)"
+echo "==> [1/8] Go formatting (public packages, cmd, internal, media, decisions, obligations, scripts, examples)"
+unformatted="$(gofmt -l admission introduction delivery actioncard events handset cmd internal media decisions obligations scripts examples)"
 if [ -n "$unformatted" ]; then
   echo "unformatted Go files:" >&2
   echo "$unformatted" >&2
@@ -54,7 +54,7 @@ fi
 
 echo "==> [2/8] Go vet & package/client isolation checks"
 PUB_PKGS="./admission ./introduction ./delivery ./actioncard ./events ./handset"
-GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go vet $PUB_PKGS ./cmd/... ./internal/... ./media ./decisions ./obligations
+GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go vet $PUB_PKGS ./cmd/... ./internal/... ./media ./decisions ./obligations ./scripts/...
 for pkg in ./admission ./introduction ./delivery ./actioncard ./events ./obligations; do
   leaked="$(GOWORK=off go list -deps "$pkg" | grep -E '(github\.com/modelcontextprotocol/go-sdk|modernc\.org/sqlite|github\.com/WillBeebe/comlink/internal/)' || true)"
   if [ -n "$leaked" ]; then
@@ -141,7 +141,7 @@ if [ "$go_rc" -ne 0 ]; then
 fi
 
 echo "==> [6/8] Go example suites"
-(cd "$ROOT/examples" && GOWORK=off GOFLAGS="" go test -count=1 ./...)
+(cd "$ROOT/examples" && GOWORK=off GOFLAGS="" go test -count=1 ./... && GOWORK=off GOFLAGS="" go vet ./...)
 (
   cd "$ROOT/examples/go-agent"
   mkdir -p "$TMPBIN/go-agent-mod"
@@ -154,7 +154,7 @@ echo "==> [6/8] Go example suites"
   # Forward any nexum/v3 replace directive present in a caller-supplied -modfile.
   root_modfile="$(printf '%s\n' ${GOFLAGS:-} | sed -n 's/^-modfile=//p' | tail -n 1 || true)"
   if [ -n "$root_modfile" ] && [ -f "$root_modfile" ]; then
-    nexum_repl="$(GOWORK=off GOFLAGS="" go mod edit -json -modfile="$root_modfile" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next((r["New"]["Path"] for r in (d.get("Replace") or []) if r["Old"]["Path"]=="github.com/WillBeebe/nexum/v3"), ""))' || true)"
+    nexum_repl="$(GOWORK=off GOFLAGS="" go mod edit -print -modfile="$root_modfile" | awk '/github\.com\/WillBeebe\/nexum\/v3[[:space:]]+=>[[:space:]]+/ {for (i=1; i<=NF; i++) if ($i=="=>") {print $(i+1); exit}}' || true)"
     if [ -n "$nexum_repl" ]; then
       GOWORK=off GOFLAGS="" go mod edit -modfile="$TMPBIN/go-agent-mod/go.mod" -replace="github.com/WillBeebe/nexum/v3=$nexum_repl"
     fi
@@ -163,10 +163,10 @@ echo "==> [6/8] Go example suites"
   GOWORK=off GOFLAGS="" go vet -modfile="$TMPBIN/go-agent-mod/go.mod" ./...
 )
 
-echo "==> [7/8] Python adapter test suite"
-PYTHONPATH="$ROOT/python" python3 -m unittest discover -s "$ROOT/tests"
+echo "==> [7/8] Go scripts/tools & Fari policy test suite"
+GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go test -race -count=1 ./scripts/...
 
 echo "==> [8/8] Documentation links & binary parity"
-python3 "$ROOT/scripts/check-docs.py" --strict
+GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go run ./scripts/tools/check-docs --strict
 
 echo "ALL CHECKS PASSED."
