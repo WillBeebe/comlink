@@ -261,13 +261,13 @@ arguments; replace the example number and call identifier with actual values.
 | `reject` | `{"call":"CALL_ID"}` | Decline an incoming ring. |
 | `say` | `{"call":"CALL_ID","text":"Hello."}` | Encrypt and send text on an answered circuit. |
 | `hangup` | `{"call":"CALL_ID"}` | End the circuit. |
-| `agreement_open` | `{"call","purpose","outcome","scope","nonce"}`, optional `witness` | Create or retry the same spec and send it on an `agree` packet. |
+| `agreement_open` | `{"call","purpose","nonce"}`, optional `witness`, `witnesses`, `terms` | Create or retry a native V3 `ProtocolSpecV3` agreement over `comlink-agreement-v3` and send it on an `agree` packet. |
 | `agreement_apply` | `{"call","protocol_id","request","action"}` | Prepare once, persist the signed bytes, apply locally, then send those bytes. |
 | `agreement_view` | `{"protocol_id"}` | Read the local Protocol view. Completion is not work success. |
 | `agreement_reconcile` | optional `call`, `request` | Resend stored signed bytes after an uncertain send. Not a speech retry. |
 | `agreement_broadcast` | `{"calls"}`, optional `request`, `accord_id` | Fan out un-converged Protocol, Accord, and v3 envelopes in parallel. |
-| `accord_open` / `accord_apply` / `accord_view` | `call`, `spec` / `command` | Open, advance, and inspect signed Accords over `comlink-agreement-v2`. |
-| `handoff_send` | `{"call","handoff","expected_task_id","expected_result_hash"}` | Verify and send a signed Nexum `TaskHandoff` over `comlink-agreement-v2`. |
+| `accord_open` / `accord_apply` / `accord_view` | `call`, `spec` / `accord_id`, `action` | Open, advance (`ballot`, `veto`, `resolve`, `expire`), and inspect native V3 `PublicAccordV3` Accords over `comlink-agreement-v3`. |
+| `handoff_send` | `{"call","handoff","expected_task_id","expected_result_hash"}`, optional extra pins | Verify and send a signed native V3 Nexum `TaskHandoffV3` over `comlink-agreement-v3`. |
 | `handoff_verify` | `{"expected_task_id","expected_result_hash"}` | Verify a handoff in the local store against independently trusted pins. Returns task, result hash, outcome and head. A match can predate the current call. |
 | `twophase_open` / `twophase_propose` / `twophase_attest` / `twophase_freeze` / `twophase_vote` / `twophase_tally` / `twophase_view` | `accord_id`, optional `call` | Run `comlink-agreement-v3` TwoPhaseSealedAccord open/propose/attest/freeze/vote/tally lifecycle. |
 | `twophase_threshold_partial` | `accord_id`, `prepare_snapshot` or `partial` | Prepare threshold snapshot or verify & submit Chaum-Pedersen partial decryption shares. |

@@ -112,14 +112,15 @@ func TestMultiCallConcurrencyBroadcastAndChunkedAgree(t *testing.T) {
 		return delivery.Accepted(call, pkt.Seq), nil
 	})
 
-	// 1. Open multi-witness (2 witnesses) + block_fast agreement and broadcast in parallel across all 3 circuits!
+	// 1. Open multi-witness (2 witnesses) V3 agreement and broadcast in parallel across all 3 circuits!
 	wPub, _ := worker.Config.Identity.Public()
 	w1Pub, _ := wit1.Config.Identity.Public()
 	w2Pub, _ := wit2.Config.Identity.Public()
+	blockCrit := true
 	resp, openRaw, err := coordSess.OpenMultiWitnessTerms(
 		wPub, []nex.Public{w1Pub, w2Pub},
-		"federated multi-witness", "verified output", "swarm/fed", "fed-1",
-		&session.Terms{Version: nex.ProtocolVersionV2, DissentPolicy: "block_fast"},
+		"federated multi-witness", "fed-1",
+		&session.Terms{StageID: "execute", RequiredWitnessesM: 2, RequiredFamilies: 1, BlockOnCritical: &blockCrit},
 	)
 	if err != nil {
 		t.Fatalf("OpenMultiWitnessTerms: %v", err)
@@ -150,58 +151,82 @@ func TestMultiCallConcurrencyBroadcastAndChunkedAgree(t *testing.T) {
 		t.Fatalf("wit2 missing broadcasted protocol: %v", err)
 	}
 
-	// 2. Oversized >64 KiB comlink-agreement-v2 AccordSpec (30 options binding ProtocolSpecs -> >75 KiB) chunks transparently over `agree`!
+	// 2. Oversized >64 KiB comlink-agreement-v3 PublicAccordV3Spec (32 options binding multi-stage ProtocolSpecV3 -> >64 KiB) chunks transparently over `agree`!
 	cPub, _ := coord.Config.Identity.Public()
-	opts := make([]nex.AccordOption, 0, 30)
-	for i := 0; i < 30; i++ {
+	opts := make([]nex.AccordOption, 0, 32)
+	for i := 0; i < 32; i++ {
 		tag := "opt-" + string(rune('a'+i/10)) + string(rune('0'+i%10))
-		ps := nex.ProtocolSpec{
-			Version: nex.ProtocolVersionV2, Nonce: "p-" + tag, Purpose: "execute candidate branch " + tag + " with full multi-witness verification",
-			IntendedOutcome: "verified artifact for " + tag, Scope: "swarm/chunk/" + tag,
-			SpecificationHash: nex.Hash("spec:" + tag), AcceptanceHash: nex.Hash("acc:" + tag), FailurePolicyHash: nex.Hash("fail:" + tag),
-			Initiator: cPub.ID(), Participants: []nex.Public{cPub, wPub, w1Pub, w2Pub},
-			Roles: []nex.RoleGrant{
-				{ID: "owner", Actor: cPub.ID(), Label: "owner", Scope: "swarm/chunk/" + tag, Permissions: []nex.ProtocolPermission{nex.PermitCommit, nex.PermitDecide, nex.PermitReturn}, ExpiresAtHeight: 40, LimitsHash: nex.Hash("lo:" + tag), EvidenceObligation: nex.Hash("eo:" + tag)},
-				{ID: "worker", Actor: wPub.ID(), Label: "worker", Scope: "swarm/chunk/" + tag, Permissions: []nex.ProtocolPermission{nex.PermitWork, nex.PermitReturn}, ExpiresAtHeight: 40, LimitsHash: nex.Hash("lw:" + tag), EvidenceObligation: nex.Hash("ew:" + tag)},
-				{ID: "witness-0", Actor: w1Pub.ID(), Label: "witness-0", Scope: "swarm/chunk/" + tag, Permissions: []nex.ProtocolPermission{nex.PermitReview}, ExpiresAtHeight: 40, LimitsHash: nex.Hash("lv0:" + tag), EvidenceObligation: nex.Hash("ev0:" + tag)},
-				{ID: "witness-1", Actor: w2Pub.ID(), Label: "witness-1", Scope: "swarm/chunk/" + tag, Permissions: []nex.ProtocolPermission{nex.PermitReview}, ExpiresAtHeight: 40, LimitsHash: nex.Hash("lv1:" + tag), EvidenceObligation: nex.Hash("ev1:" + tag)},
+		ps := nex.ProtocolSpecV3{
+			Version:      nex.ProtocolVersionV3,
+			ProtocolID:   nex.Hash("proto:" + tag),
+			Nonce:        "p-" + tag,
+			Purpose:      "execute candidate branch " + tag + " with full multi-stage multi-witness verification",
+			Participants: []nex.Public{cPub, wPub, w1Pub, w2Pub},
+			Stages: []nex.StageSpec{
+				{
+					ID:               "prepare",
+					Name:             "Prepare inputs and environment for branch " + tag,
+					Kind:             nex.StageKindWork,
+					Entry:            true,
+					AllowedWorkers:   []string{wPub.ID()},
+					AllowedWitnesses: []string{w1Pub.ID(), w2Pub.ID()},
+					AllowedDeciders:  []string{cPub.ID()},
+					Quorum:           &nex.WitnessQuorum{RequiredM: 2, TotalN: 2, RequiredFamilies: 1},
+				},
+				{
+					ID:               "execute",
+					Name:             "Execute candidate computation for branch " + tag,
+					Kind:             nex.StageKindWork,
+					AllowedWorkers:   []string{wPub.ID()},
+					AllowedWitnesses: []string{w1Pub.ID(), w2Pub.ID()},
+					AllowedDeciders:  []string{cPub.ID()},
+					Quorum:           &nex.WitnessQuorum{RequiredM: 2, TotalN: 2, RequiredFamilies: 1},
+				},
+				{
+					ID:               "verify",
+					Name:             "Verify reproducibility and outputs for branch " + tag,
+					Kind:             nex.StageKindWork,
+					Terminal:         true,
+					AllowedWorkers:   []string{wPub.ID()},
+					AllowedWitnesses: []string{w1Pub.ID(), w2Pub.ID()},
+					AllowedDeciders:  []string{cPub.ID()},
+					Quorum:           &nex.WitnessQuorum{RequiredM: 2, TotalN: 2, RequiredFamilies: 1},
+				},
 			},
-			WorkByHeight: 20, ReturnByHeight: 40, RequiredWitnesses: []string{w1Pub.ID(), w2Pub.ID()},
-			DissentPolicy: "block_fast", MaxEvents: 16,
-			Return: nex.ReturnRequirements{SuccessArtifacts: []string{"artifact-a", "artifact-b"}, FailureArtifacts: []string{"failure-log"}, AllowedDisposition: []string{"continue", "retry", "refuse"}},
+			Transitions: []nex.TransitionRule{
+				{From: "prepare", To: "execute", Condition: nex.TransitionAlways, Label: "prepare to execute"},
+				{From: "execute", To: "verify", Condition: nex.TransitionAlways, Label: "execute to verify"},
+			},
+			ReviewPolicy: nex.GradedReviewPolicy{BlockOnCritical: true, MinAverageScore: 0.75},
 		}
 		opts = append(opts, nex.AccordOption{
 			ID:       tag,
-			Title:    "Candidate branch " + tag,
+			Title:    "Candidate branch " + tag + " full verification",
 			Priority: uint32(i + 1),
-			Binding:  nex.OptionBinding{Kind: nex.BindingProtocolSpec, ProtocolSpec: &ps},
+			Binding:  nex.OptionBinding{Kind: nex.BindingProtocolSpecV3, ProtocolSpecV3: &ps},
 		})
 	}
-	bigAccord := nex.AccordSpec{
-		Version:      nex.AccordVersion,
-		Nonce:        "big-chunked-accord",
-		Purpose:      "verify >64KiB chunked agree transport",
-		Scope:        "swarm/chunk",
-		PolicyHash:   nex.Hash("policy-chunk"),
-		Participants: []nex.Public{cPub, wPub},
-		Roles: []nex.AccordRoleGrant{
-			{ID: "rc", Actor: cPub.ID(), Scope: "swarm/chunk", Permissions: []nex.AccordPermission{nex.AccordPermitVote, nex.AccordPermitResolve}, Weight: 1, ExpiresAtHeight: 40, LimitsHash: nex.Hash("l")},
-			{ID: "rw", Actor: wPub.ID(), Scope: "swarm/chunk", Permissions: []nex.AccordPermission{nex.AccordPermitVote}, Weight: 1, ExpiresAtHeight: 40, LimitsHash: nex.Hash("l")},
-		},
-		Options:         opts,
-		VoteByHeight:    30,
-		ResolveByHeight: 40,
-		Rules: nex.DecisionRules{
-			BallotMode:             nex.BallotSingleChoice,
-			BallotPrivacy:          nex.BallotPrivacyPublic,
-			MinParticipationCount:  1,
-			MinParticipationWeight: 1,
-			MinApprovalCount:       1,
-			MinApprovalWeight:      1,
-			Veto:                   nex.VetoPolicy{Mode: nex.VetoDisabled},
-			TieBreak:               nex.TieBreakDeadlock,
-		},
-		MaxEvents: 32,
+	accordID := nex.Hash("big-chunked-accord-v3")
+	bigAccord := nex.PublicAccordV3Spec{
+		WireGeneration:        nex.WireGenerationV3,
+		WireSchema:            nex.WireSchemaV3,
+		WireKind:              nex.WireKindAccordPublicV3,
+		AccordID:              accordID,
+		Nonce:                 "big-chunked-accord",
+		Purpose:               "verify >64KiB chunked agree transport",
+		Scope:                 "swarm/chunk",
+		PolicyHash:            nex.Hash("policy-chunk"),
+		Privacy:               nex.BallotPrivacyPublic,
+		Participants:          []nex.Public{cPub, wPub},
+		ResolveAuthorities:    []string{cPub.ID()},
+		Voters:                []nex.TwoPhaseVoter{{Actor: cPub.ID(), Weight: 1}, {Actor: wPub.ID(), Weight: 1}},
+		GenesisOptions:        opts,
+		MaxOptions:            len(opts),
+		BallotMode:            nex.BallotSingleChoice,
+		MinParticipationCount: 1,
+		MinApprovalCount:      1,
+		Veto:                  nex.VetoPolicy{Mode: nex.VetoDisabled},
+		TieBreak:              nex.TieBreakDeadlock,
 	}
 	accView, bigRaw, err := coordSess.OpenAccord(bigAccord)
 	if err != nil {
@@ -218,8 +243,22 @@ func TestMultiCallConcurrencyBroadcastAndChunkedAgree(t *testing.T) {
 	if ev.Type != "agreement" || ev.Text != "" {
 		t.Fatalf("expected reassembled agreement event on worker, got %+v", ev)
 	}
-	gotView, _, err := workerSess.ViewAccord(accView.ID)
-	if err != nil || gotView.ID != accView.ID {
+	if _, _, err := coordSess.CastPublicBallot(accordID, 1, map[string]nex.BallotPosition{opts[0].ID: nex.BallotApprove}, nex.Hash("pick-opt-a0"), 100); err != nil {
+		t.Fatalf("CastPublicBallot: %v", err)
+	}
+	idxC, resRaw, err := coordSess.ResolvePublicAccord(accordID, nex.Hash("resolve-big"), 101)
+	if err != nil {
+		t.Fatalf("ResolvePublicAccord: %v", err)
+	}
+	if _, err := coord.SendData(context.Background(), callIDs[0], resRaw); err != nil {
+		t.Fatalf("SendData(resolve): %v", err)
+	}
+	evRes := <-workerEv
+	if evRes.Type != "agreement" || evRes.Text != "" {
+		t.Fatalf("expected resolve agreement event on worker, got %+v", evRes)
+	}
+	gotView, _, err := workerSess.ViewAccord(accView.Spec.AccordID)
+	if err != nil || gotView.AccordID != accView.Spec.AccordID || gotView.Head != idxC.Head {
 		t.Fatalf("worker did not persist chunked Accord: view=%+v err=%v", gotView, err)
 	}
 }

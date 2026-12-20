@@ -16,7 +16,7 @@ import (
 )
 
 // AgreementWirePrefix matches all versioned Nexum agreement envelopes
-// (comlink-agreement-v1\n, comlink-agreement-v2\n, comlink-agreement-v3\n).
+// (comlink-agreement-v3\n).
 const AgreementWirePrefix = "comlink-agreement-v"
 
 var errPersistentProfileRequired = errors.New("persistent profile required for agreements")
@@ -33,7 +33,7 @@ type Pack struct {
 var _ handsetmcp.ToolPack = (*Pack)(nil)
 
 // New returns a Pack that opens an agreement session beside the handset's
-// profile on first connect, optionally applying heightFn for v2 agreements.
+// profile on first connect, optionally applying heightFn for V3 agreements.
 func New(heightFn func() uint64) *Pack {
 	return &Pack{heightFn: heightFn}
 }

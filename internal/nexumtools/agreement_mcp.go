@@ -20,12 +20,10 @@ import (
 var agreementOpenSchema = json.RawMessage(`{
  "type":"object",
  "additionalProperties":false,
- "required":["call","purpose","outcome","scope","nonce"],
+ "required":["call","purpose","nonce"],
  "properties":{
   "call":{"type":"string"},
   "purpose":{"type":"string"},
-  "outcome":{"type":"string"},
-  "scope":{"type":"string"},
   "nonce":{"type":"string"},
   "witness":{
    "type":["object","null"],
@@ -53,16 +51,20 @@ var agreementOpenSchema = json.RawMessage(`{
    "type":["object","null"],
    "additionalProperties":false,
    "properties":{
-    "version":{"type":"integer"},
+    "protocol_id":{"type":"string"},
+    "stage_id":{"type":"string"},
+    "stage_name":{"type":"string"},
     "task_id":{"type":"string"},
     "generation":{"type":"integer","minimum":0},
     "specification_hash":{"type":"string"},
     "acceptance_hash":{"type":"string"},
     "failure_policy_hash":{"type":"string"},
-    "limits_hash":{"type":"string"},
-    "work_by_height":{"type":"integer","minimum":0},
-    "return_by_height":{"type":"integer","minimum":0},
-    "dissent_policy":{"type":"string"},
+    "required_witnesses_m":{"type":"integer","minimum":0},
+    "required_families":{"type":"integer","minimum":0},
+    "require_strict_cross_family":{"type":"boolean"},
+    "block_on_critical":{"type":["boolean","null"]},
+    "max_allowed_major":{"type":"integer","minimum":0},
+    "min_average_score":{"type":"number"},
     "success_artifacts":{"type":["array","null"],"items":{"type":"string"}},
     "failure_artifacts":{"type":["array","null"],"items":{"type":"string"}}
    }
@@ -80,11 +82,9 @@ type agreementToolResult struct {
 }
 
 func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), getSess func() *session.Session) {
-	mcp.AddTool(server, &mcp.Tool{Name: "agreement_open", InputSchema: agreementOpenSchema, Description: "Create a two-party, three-party, or multi-witness (up to 8 witnesses) Protocol agreement with the peer on an answered call and send the spec. Work and evidence, not communication consent. Same nonce retries the identical spec; altered terms on the same nonce fail closed. Optional terms bind ProtocolVersionV2, task_id, generation, dissent_policy (record|block|block_fast), content-addressed specification/acceptance hashes, deadlines, and artifact slots."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
+	mcp.AddTool(server, &mcp.Tool{Name: "agreement_open", InputSchema: agreementOpenSchema, Description: "Create a native V3 two-party, three-party, or multi-witness (up to 8 witnesses) ProtocolSpecV3 agreement with the peer on an answered call and send the spec. Work and evidence, not communication consent. Same nonce retries the identical spec; altered terms on the same nonce fail closed. Optional terms parameterize ProtocolID, stage ID/name, task_id, generation, review policy/quorum, content-addressed hashes, and artifact slots."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
 		Call      string         `json:"call"`
 		Purpose   string         `json:"purpose"`
-		Outcome   string         `json:"outcome"`
-		Scope     string         `json:"scope"`
 		Nonce     string         `json:"nonce"`
 		Witness   *nex.Public    `json:"witness,omitempty"`
 		Witnesses []nex.Public   `json:"witnesses,omitempty"`
@@ -101,7 +101,7 @@ func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), g
 		if in.Witness != nil {
 			witnesses = []nex.Public{*in.Witness}
 		}
-		resp, raw, err := sess.OpenMultiWitnessTerms(peer, witnesses, in.Purpose, in.Outcome, in.Scope, in.Nonce, in.Terms)
+		resp, raw, err := sess.OpenMultiWitnessTerms(peer, witnesses, in.Purpose, in.Nonce, in.Terms)
 		if err != nil {
 			return agreementFailed(in.Call, err)
 		}
@@ -113,25 +113,63 @@ func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), g
 		}
 		return agreementResult(out)
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "agreement_apply", Description: "Prepare a protocol command once, persist the exact signed bytes, apply them locally, then send those same bytes. Actions: admit, commit, report, failure, review, resolve, return, incomplete, ack. switch_accepted is not a Protocol commit or peer convergence. After unknown, use agreement_reconcile; never replay say and never mint a new request ID for the same command."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
-		Call        string                    `json:"call"`
-		ProtocolID  string                    `json:"protocol_id"`
-		Request     string                    `json:"request"`
-		Action      string                    `json:"action"`
-		Outcome     string                    `json:"outcome,omitempty"`
-		Stage       string                    `json:"stage,omitempty"`
-		Reason      string                    `json:"reason,omitempty"`
-		Dissent     bool                      `json:"dissent,omitempty"`
-		Assessment  string                    `json:"assessment,omitempty"`
-		Resolution  string                    `json:"resolution,omitempty"`
-		Uncertainty string                    `json:"uncertainty,omitempty"`
-		Assumption  string                    `json:"assumption,omitempty"`
-		Disposition string                    `json:"disposition,omitempty"`
-		Method      string                    `json:"method,omitempty"`
-		Claims      []string                  `json:"claims,omitempty"`
-		Inputs      []nex.NamedArtifact       `json:"inputs,omitempty"`
-		Artifacts   []nex.NamedArtifact       `json:"artifacts,omitempty"`
-		Attestation *nex.ExecutionAttestation `json:"attestation,omitempty"`
+	agreementApplySchema := v3ToolSchema([]string{"call", "protocol_id", "request", "action"}, map[string]map[string]any{
+		"call":                 {"type": "string"},
+		"protocol_id":          {"type": "string"},
+		"request":              {"type": "string"},
+		"action":               {"type": "string"},
+		"outcome":              {"type": "string"},
+		"work_outcome":         {"type": "string"},
+		"stage":                {"type": "string"},
+		"model_family":         {"type": "string"},
+		"summary":              {"type": "string"},
+		"digest":               {"type": "string"},
+		"disposition":          {"type": "string"},
+		"reason":               {"type": "string"},
+		"dissent":              {"type": "boolean"},
+		"severity":             {"type": "string"},
+		"score":                {"type": "number"},
+		"assessment":           {"type": "string"},
+		"method":               {"type": "string"},
+		"claims":               {"type": []string{"array", "null"}, "items": map[string]any{"type": "string"}},
+		"inputs":               {"type": []string{"array", "null"}, "items": map[string]any{"type": "object", "additionalProperties": true}},
+		"artifacts":            {"type": []string{"array", "null"}, "items": map[string]any{"type": "object", "additionalProperties": true}},
+		"incomplete_artifacts": {"type": []string{"array", "null"}, "items": map[string]any{"type": "object", "additionalProperties": true}},
+		"goal_id":              {"type": "string"},
+		"task_id":              {"type": "string"},
+		"generation":           {"type": "integer", "minimum": 0},
+		"transcript":           {"type": []string{"object", "null"}, "additionalProperties": true},
+		"terminal":             {"type": []string{"object", "null"}, "additionalProperties": true},
+		"sod_proof":            {"type": []string{"object", "null"}, "additionalProperties": true},
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "agreement_apply", InputSchema: agreementApplySchema, Description: "Prepare a native V3 protocol command once, persist the exact signed bytes, apply them locally, then send those same bytes. Actions: report, review, transcript, finalize, ack. switch_accepted is not a Protocol commit or peer convergence. After unknown, use agreement_reconcile; never replay say and never mint a new request ID for the same command."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
+		Call                string                     `json:"call"`
+		ProtocolID          string                     `json:"protocol_id"`
+		Request             string                     `json:"request"`
+		Action              string                     `json:"action"`
+		Outcome             nex.TaskOutcome            `json:"outcome,omitempty"`
+		WorkOutcome         nex.WorkOutcome            `json:"work_outcome,omitempty"`
+		Stage               string                     `json:"stage,omitempty"`
+		ModelFamily         string                     `json:"model_family,omitempty"`
+		Summary             string                     `json:"summary,omitempty"`
+		Digest              string                     `json:"digest,omitempty"`
+		Disposition         string                     `json:"disposition,omitempty"`
+		Reason              string                     `json:"reason,omitempty"`
+		Dissent             bool                       `json:"dissent,omitempty"`
+		Severity            nex.ReviewSeverity         `json:"severity,omitempty"`
+		Score               float64                    `json:"score,omitempty"`
+		Assessment          string                     `json:"assessment,omitempty"`
+		Method              string                     `json:"method,omitempty"`
+		Claims              []string                   `json:"claims,omitempty"`
+		Inputs              []nex.NamedArtifact        `json:"inputs,omitempty"`
+		Artifacts           []nex.NamedArtifact        `json:"artifacts,omitempty"`
+		IncompleteArtifacts []nex.NamedArtifact        `json:"incomplete_artifacts,omitempty"`
+		GoalID              string                     `json:"goal_id,omitempty"`
+		TaskID              string                     `json:"task_id,omitempty"`
+		Generation          uint64                     `json:"generation,omitempty"`
+		Transcript          *nex.ProtocolV3Transcript  `json:"transcript,omitempty"`
+		Terminal            *nex.TaskTerminalBindingV3 `json:"terminal,omitempty"`
+		SoDProof            *nex.CausalSoDProofBundle  `json:"sod_proof,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
 		p, sess, _, dest, err := agreementCall(get, getSess, in.Call)
 		if err != nil {
@@ -139,10 +177,13 @@ func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), g
 		}
 		resp, raw, send, err := sess.Apply(session.ApplyInput{
 			ProtocolID: in.ProtocolID, Request: in.Request, Action: in.Action, Destination: dest,
-			Outcome: in.Outcome, Stage: in.Stage, Reason: in.Reason, Dissent: in.Dissent,
-			Assessment: in.Assessment, Resolution: in.Resolution, Uncertainty: in.Uncertainty,
-			Assumption: in.Assumption, Disposition: in.Disposition, Method: in.Method,
-			Claims: in.Claims, Inputs: in.Inputs, Artifacts: in.Artifacts, Attestation: in.Attestation,
+			Stage: in.Stage, ModelFamily: in.ModelFamily, Summary: in.Summary, Digest: in.Digest,
+			Outcome: in.Outcome, WorkOutcome: in.WorkOutcome, Disposition: in.Disposition,
+			Reason: in.Reason, Dissent: in.Dissent, Severity: in.Severity, Score: in.Score,
+			Assessment: in.Assessment, Method: in.Method, Claims: in.Claims, Inputs: in.Inputs,
+			Artifacts: in.Artifacts, IncompleteArtifacts: in.IncompleteArtifacts, GoalID: in.GoalID,
+			TaskID: in.TaskID, Generation: in.Generation, Transcript: in.Transcript,
+			Terminal: in.Terminal, SoDProof: in.SoDProof,
 		})
 		out := agreementToolResult{Agreement: resp, Phase: resp.Phase}
 		fillAgreementView(sess, in.ProtocolID, &out)
@@ -179,17 +220,24 @@ func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), g
 			if err != nil {
 				return nil, nil, err
 			}
+			self := p.Config.Credential.Owner.ID()
 			bundle, err := sess.ExportBundle(in.ProtocolID)
 			if err != nil {
-				return nil, nil, err
+				if !errors.Is(err, nex.ErrProtocolV3Evidence) {
+					return nil, nil, err
+				}
+				if _, ok := conv[peer.ID()]; !ok || view.ProtocolID != in.ProtocolID {
+					return nil, nil, errors.New("agreement does not match call participants")
+				}
+				out["self_id"], out["peer_id"] = self, peer.ID()
+				return nil, out, nil
 			}
-			self := p.Config.Credential.Owner.ID()
 			var haveSelf, havePeer bool
 			for _, party := range bundle.Spec.Participants {
 				haveSelf = haveSelf || party.ID() == self
 				havePeer = havePeer || party.ID() == peer.ID()
 			}
-			if !haveSelf || !havePeer || nex.Hash(bundle.Spec) != in.ProtocolID {
+			if !haveSelf || !havePeer || bundle.Spec.ProtocolID != in.ProtocolID {
 				return nil, nil, errors.New("agreement does not match call participants")
 			}
 			out["spec"], out["self_id"], out["peer_id"] = bundle.Spec, self, peer.ID()
@@ -353,10 +401,18 @@ func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), g
 					continue
 				}
 				batch = append(batch, pEnvs...)
-				aEnvs, _ := sess.PendingAccordEnvelopes(peer.ID(), "")
+				aEnvs, aerr2 := sess.PendingAccordEnvelopes(peer.ID(), "")
+				if aerr2 != nil {
+					errorsByCall[callID] = aerr2.Error()
+					continue
+				}
 				batch = append(batch, aEnvs...)
 				if in.Request == "" {
-					v3Envs, _ := sess.PendingV3Envelopes(peer.ID(), "")
+					v3Envs, verr2 := sess.PendingV3Envelopes(peer.ID(), "")
+					if verr2 != nil {
+						errorsByCall[callID] = verr2.Error()
+						continue
+					}
 					batch = append(batch, v3Envs...)
 				}
 			}
@@ -368,9 +424,13 @@ func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), g
 		}
 		return nil, map[string]any{"results": results}, nil
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "accord_open", Description: "Create a signed Nexum Accord in the endpoint AccordStore and transmit the comlink-agreement-v2 accord_open envelope over an answered call (transparently chunked if > 60 KiB)."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
-		Call string         `json:"call"`
-		Spec nex.AccordSpec `json:"spec"`
+	accordOpenSchema := v3ToolSchema([]string{"call", "spec"}, map[string]map[string]any{
+		"call": {"type": "string"},
+		"spec": {"type": "object", "additionalProperties": true},
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "accord_open", InputSchema: accordOpenSchema, Description: "Create a native V3 PublicAccordV3 in the endpoint session and transmit the comlink-agreement-v3 envelope over an answered call (transparently chunked if > 60 KiB)."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
+		Call string                 `json:"call"`
+		Spec nex.PublicAccordV3Spec `json:"spec"`
 	}) (*mcp.CallToolResult, any, error) {
 		p, sess, _, _, err := agreementCall(get, getSess, in.Call)
 		if err != nil {
@@ -381,7 +441,7 @@ func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), g
 			return agreementFailed(in.Call, err)
 		}
 		env, err := sendAgreement(ctx, p, in.Call, raw)
-		_, conv, _ := sess.ViewAccord(view.ID)
+		_, conv, _ := sess.ViewAccord(view.Spec.AccordID)
 		res := map[string]any{"view": view, "delivery": env, "peer_convergence": conv}
 		if err != nil {
 			res["error"] = err.Error()
@@ -389,18 +449,48 @@ func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), g
 		}
 		return nil, res, nil
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "accord_apply", Description: "Apply a signed AccordCommand (including public or sealed Paillier votes/tallies) locally and transmit the comlink-agreement-v2 accord_apply envelope over an answered call."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
-		Call      string            `json:"call"`
-		AccordID  string            `json:"accord_id"`
-		Command   nex.AccordCommand `json:"command"`
-		Signature []byte            `json:"signature,omitempty"`
-		Height    uint64            `json:"height"`
+	accordApplySchema := v3ToolSchema([]string{"call", "accord_id", "action"}, map[string]map[string]any{
+		"call":         {"type": "string"},
+		"accord_id":    {"type": "string"},
+		"action":       {"type": "string"},
+		"revision":     {"type": "integer", "minimum": 0},
+		"choices":      {"type": []string{"object", "null"}, "additionalProperties": true},
+		"option_id":    {"type": "string"},
+		"reason_hash":  {"type": "string"},
+		"evidence_ids": {"type": []string{"array", "null"}, "items": map[string]any{"type": "string"}},
+		"timestamp":    {"type": "integer"},
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "accord_apply", InputSchema: accordApplySchema, Description: "Apply a native V3 PublicAccordV3 transition (ballot, veto, resolve, or expire) locally and transmit the comlink-agreement-v3 envelope over an answered call."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
+		Call        string                        `json:"call"`
+		AccordID    string                        `json:"accord_id"`
+		Action      string                        `json:"action"`
+		Revision    uint64                        `json:"revision,omitempty"`
+		Choices     map[string]nex.BallotPosition `json:"choices,omitempty"`
+		OptionID    string                        `json:"option_id,omitempty"`
+		ReasonHash  string                        `json:"reason_hash,omitempty"`
+		EvidenceIDs []string                      `json:"evidence_ids,omitempty"`
+		Timestamp   int64                         `json:"timestamp,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
 		p, sess, _, _, err := agreementCall(get, getSess, in.Call)
 		if err != nil {
 			return agreementFailed(in.Call, err)
 		}
-		view, raw, err := sess.ApplyAccord(in.AccordID, in.Command, in.Signature, in.Height)
+		var (
+			view any
+			raw  []byte
+		)
+		switch in.Action {
+		case "ballot", "vote":
+			view, raw, err = sess.CastPublicBallot(in.AccordID, in.Revision, in.Choices, in.ReasonHash, in.Timestamp)
+		case "veto":
+			view, raw, err = sess.VetoPublicOption(in.AccordID, in.OptionID, in.ReasonHash, in.EvidenceIDs, in.Timestamp)
+		case "resolve":
+			view, raw, err = sess.ResolvePublicAccord(in.AccordID, in.ReasonHash, in.Timestamp)
+		case "expire":
+			view, raw, err = sess.ExpirePublicAccord(in.AccordID, in.ReasonHash, in.Timestamp)
+		default:
+			err = errors.New("accord_apply: unsupported action (want ballot, veto, resolve, or expire)")
+		}
 		if err != nil {
 			return agreementFailed(in.Call, err)
 		}
@@ -413,7 +503,7 @@ func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), g
 		}
 		return nil, res, nil
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "accord_view", Description: "Read local AccordView and per-peer cryptographic convergence status for an Accord."}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
+	mcp.AddTool(server, &mcp.Tool{Name: "accord_view", Description: "Read local AccordV3DerivedIndex and per-peer cryptographic convergence status for an Accord."}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		AccordID string `json:"accord_id"`
 	}) (*mcp.CallToolResult, any, error) {
 		_, sess, err := agreementSession(get, getSess)
@@ -426,9 +516,14 @@ func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), g
 		}
 		return nil, map[string]any{"view": view, "peer_convergence": conv}, nil
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "handoff_verify", Description: "Check a locally stored signed handoff against independent task and result pins. Reads only this handset. This does not prove freshness, delivery on a particular call, or authorization for further work."}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
+	mcp.AddTool(server, &mcp.Tool{Name: "handoff_verify", Description: "Check a locally stored signed V3 handoff against independent task and result pins. Reads only this handset. This does not prove freshness, delivery on a particular call, or authorization for further work."}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
+		ExpectedGoalID     string `json:"expected_goal_id,omitempty"`
 		ExpectedTaskID     string `json:"expected_task_id"`
 		ExpectedResultHash string `json:"expected_result_hash"`
+		ExpectedAuthority  string `json:"expected_authority,omitempty"`
+		ExpectedSpecDigest string `json:"expected_spec_digest,omitempty"`
+		MinGeneration      uint64 `json:"min_generation,omitempty"`
+		RequireCausalSoD   bool   `json:"require_causal_sod,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
 		_, sess, err := agreementSession(get, getSess)
 		if err != nil {
@@ -446,7 +541,15 @@ func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), g
 		if err != nil {
 			return nil, nil, errors.New("handoff unavailable")
 		}
-		res, err := nex.VerifyTaskHandoff(h, in.ExpectedTaskID, in.ExpectedResultHash)
+		res, _, err := nex.VerifyTaskHandoffV3(h, nex.TaskHandoffV3Pins{
+			ExpectedGoalID:     in.ExpectedGoalID,
+			ExpectedTaskID:     in.ExpectedTaskID,
+			ExpectedResultHash: in.ExpectedResultHash,
+			ExpectedAuthority:  in.ExpectedAuthority,
+			ExpectedSpecDigest: in.ExpectedSpecDigest,
+			MinGeneration:      in.MinGeneration,
+			SoDContext:         nex.TrustedSoDContextV3{RequireCausalSoD: in.RequireCausalSoD},
+		})
 		if err != nil {
 			return nil, nil, errors.New("handoff verification failed")
 		}
@@ -454,21 +557,38 @@ func addAgreementTools(server *mcp.Server, get func() (*handset.Phone, error), g
 	})
 	// Go encodes the signature and participant keys as base64 strings. The
 	// inferred schema expects arrays for byte slices. Decode into the typed
-	// handoff below and let VerifyTaskHandoff validate the nested proof.
+	// handoff below and let VerifyTaskHandoffV3 validate the nested proof.
 	handoffSchema := v3ToolSchema([]string{"call", "handoff", "expected_task_id", "expected_result_hash"}, map[string]map[string]any{
-		"call": {"type": "string"}, "handoff": {"type": "object"}, "expected_task_id": {"type": "string"}, "expected_result_hash": {"type": "string"},
+		"call": {"type": "string"}, "handoff": {"type": "object", "additionalProperties": true},
+		"expected_goal_id": {"type": "string"}, "expected_task_id": {"type": "string"},
+		"expected_result_hash": {"type": "string"}, "expected_authority": {"type": "string"},
+		"expected_spec_digest": {"type": "string"}, "min_generation": {"type": "integer", "minimum": 0},
+		"require_causal_sod": {"type": "boolean"},
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "handoff_send", InputSchema: handoffSchema, Description: "Verify an offline Nexum TaskHandoff against expected task and result pins, persist it locally, and send it via a comlink-agreement-v2 handoff envelope over an answered call (transparently chunked if > 60 KiB)."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
-		Call               string          `json:"call"`
-		Handoff            nex.TaskHandoff `json:"handoff"`
-		ExpectedTaskID     string          `json:"expected_task_id"`
-		ExpectedResultHash string          `json:"expected_result_hash"`
+	mcp.AddTool(server, &mcp.Tool{Name: "handoff_send", InputSchema: handoffSchema, Description: "Verify an offline Nexum TaskHandoffV3 against expected task and result pins, persist it locally, and send it via a comlink-agreement-v3 handoff envelope over an answered call (transparently chunked if > 60 KiB)."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
+		Call               string            `json:"call"`
+		Handoff            nex.TaskHandoffV3 `json:"handoff"`
+		ExpectedGoalID     string            `json:"expected_goal_id,omitempty"`
+		ExpectedTaskID     string            `json:"expected_task_id"`
+		ExpectedResultHash string            `json:"expected_result_hash"`
+		ExpectedAuthority  string            `json:"expected_authority,omitempty"`
+		ExpectedSpecDigest string            `json:"expected_spec_digest,omitempty"`
+		MinGeneration      uint64            `json:"min_generation,omitempty"`
+		RequireCausalSoD   bool              `json:"require_causal_sod,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
 		p, sess, _, _, err := agreementCall(get, getSess, in.Call)
 		if err != nil {
 			return agreementFailed(in.Call, err)
 		}
-		resObj, raw, err := sess.PrepareHandoff(in.Handoff, in.ExpectedTaskID, in.ExpectedResultHash)
+		resObj, raw, err := sess.PrepareHandoff(in.Handoff, nex.TaskHandoffV3Pins{
+			ExpectedGoalID:     in.ExpectedGoalID,
+			ExpectedTaskID:     in.ExpectedTaskID,
+			ExpectedResultHash: in.ExpectedResultHash,
+			ExpectedAuthority:  in.ExpectedAuthority,
+			ExpectedSpecDigest: in.ExpectedSpecDigest,
+			MinGeneration:      in.MinGeneration,
+			SoDContext:         nex.TrustedSoDContextV3{RequireCausalSoD: in.RequireCausalSoD},
+		})
 		if err != nil {
 			return agreementFailed(in.Call, err)
 		}
@@ -581,7 +701,7 @@ func addV3AgreementTools(server *mcp.Server, get func() (*handset.Phone, error),
 		"accord_id": {"type": "string"},
 		"payload":   objProp(),
 		"height":    {"type": "integer", "minimum": 1},
-	}), Description: "Replay and sign an upstream TaskHandoff or ProtocolBundle EvidenceSlot attestation for a TwoPhaseSealedAccord."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
+	}), Description: "Replay and sign an upstream TaskHandoffV3 or ProtocolV3EvidenceBundle EvidenceSlot attestation for a TwoPhaseSealedAccord."}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
 		Call     string            `json:"call,omitempty"`
 		AccordID string            `json:"accord_id"`
 		Payload  nex.AttestPayload `json:"payload"`
@@ -852,7 +972,7 @@ func fillAgreementView(sess *session.Session, protocolID string, out *agreementT
 		return
 	}
 	if view, work, err := sess.View(protocolID); err == nil {
-		out.Phase = view.Phase
+		out.Phase = view.ProtocolPhase
 		out.WorkSucceeded = work
 	}
 	if conv, err := sess.PeerConvergence(protocolID); err == nil {

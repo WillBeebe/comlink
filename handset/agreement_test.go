@@ -11,6 +11,7 @@ import (
 	"github.com/WillBeebe/comlink/delivery"
 	"github.com/WillBeebe/comlink/handset"
 	"github.com/WillBeebe/comlink/internal/nexumtools"
+	"github.com/WillBeebe/nexum/v3/nex"
 	"github.com/WillBeebe/nexum/v3/session"
 )
 
@@ -26,7 +27,7 @@ func TestReceiveSpeechStaysSpeechAndAgreementHasEmptyText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, raw, err := callerSess.OpenAgreement(r.Callee.Config.Credential.Owner, "return evidence", "a recorded result", "research/reproducibility", "speech-isolation")
+	_, raw, err := callerSess.OpenAgreement(r.Callee.Config.Credential.Owner, "return evidence", "speech-isolation")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +55,7 @@ func TestReceiveSpeechStaysSpeechAndAgreementHasEmptyText(t *testing.T) {
 	}
 	// Legacy "say" carrying a signed agreement envelope also routes to the
 	// agreement handler without leaking into speech text.
-	_, rawLegacy, err := callerSess.OpenAgreement(r.Callee.Config.Credential.Owner, "legacy", "ok", "research/legacy", "speech-legacy")
+	_, rawLegacy, err := callerSess.OpenAgreement(r.Callee.Config.Credential.Owner, "legacy", "speech-legacy")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,21 +108,21 @@ func TestAgreementReconcileResendsStoredBytesAfterUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, raw, err := sess.OpenAgreement(peer, "return evidence", "a recorded result", "research/reproducibility", "lost-packet")
+	_, raw, err := sess.OpenAgreement(peer, "return evidence", "lost-packet")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if env, err := r.Caller.SendData(context.Background(), r.CallID, raw); env.Outcome != delivery.Unknown {
 		t.Fatalf("open delivery %s err %v", env.Outcome, err)
 	}
-	resp, signed, send, err := sess.Apply(session.ApplyInput{ProtocolID: protocolID(t, raw), Request: "a-admit", Action: "admit", Destination: dest})
+	resp, signed, send, err := sess.Apply(session.ApplyInput{ProtocolID: protocolID(t, raw), Request: "a-incomplete", Action: "finalize", Destination: dest, Outcome: nex.TaskIncomplete, Reason: "partitioned"})
 	if err != nil || !send {
 		t.Fatalf("apply %+v send %v err %v", resp, send, err)
 	}
 	if env, err := r.Caller.SendData(context.Background(), r.CallID, signed); env.Outcome != delivery.Unknown {
 		t.Fatalf("lost response was %s err %v", env.Outcome, err)
 	}
-	again, againRaw, err := sess.Reconcile("a-admit", true)
+	again, againRaw, err := sess.Reconcile("a-incomplete", true)
 	if err != nil || again.ReceiptHead != resp.ReceiptHead {
 		t.Fatalf("reconcile %+v err %v", again, err)
 	}
@@ -133,13 +134,13 @@ func TestAgreementReconcileResendsStoredBytesAfterUnknown(t *testing.T) {
 		t.Fatal("reconcile minted a new command instead of resending the stored bytes")
 	}
 	if said[0] == said[1] {
-		t.Fatal("admit reused the open envelope")
+		t.Fatal("finalize reused the open envelope")
 	}
 }
 
 func protocolID(t *testing.T, raw []byte) string {
 	t.Helper()
-	const prefix = "comlink-agreement-v1\n"
+	const prefix = "comlink-agreement-v3\n"
 	var env struct {
 		ProtocolID string `json:"protocol_id"`
 	}

@@ -182,7 +182,7 @@ func TestMCPOutcomesIntroductionProfileAndAgreementParity(t *testing.T) {
 		Delivery *delivery.Envelope `json:"delivery"`
 	}
 	agRaw := call(a, "agreement_open", map[string]any{
-		"call": callID, "purpose": "test", "outcome": "done", "scope": "test/scope", "nonce": "mcp-1",
+		"call": callID, "purpose": "test", "nonce": "mcp-1",
 	}, false)
 	if err := json.Unmarshal(agRaw, &agOpen); err != nil || agOpen.Delivery == nil || agOpen.Delivery.Outcome != delivery.SwitchAccepted {
 		t.Fatalf("agreement_open delivery: %s (%v)", agRaw, err)

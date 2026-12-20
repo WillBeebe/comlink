@@ -18,7 +18,7 @@ func TestChunkSplitAndReassembleAndTamper(t *testing.T) {
 		t.Fatalf("expected 1 unchunked frame, got %d", len(frames))
 	}
 
-	// Oversized payload (220 KiB, e.g. large AccordBundle/TaskHandoff) splits cleanly under circuit.MaxText.
+	// Oversized payload (220 KiB, e.g. large V3AccordExportBundle/TaskHandoffV3) splits cleanly under circuit.MaxText.
 	big := make([]byte, 220*1024)
 	for i := range big {
 		big[i] = byte((i*31 + 7) & 0xff)

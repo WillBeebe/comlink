@@ -320,30 +320,216 @@ func TestV3MCPToolsOfflineAndEndToEndCircuit(t *testing.T) {
 	// Base64 signatures and public keys must reach the typed verifier over
 	// MCP. This deliberately incomplete handoff fails as a tool result,
 	// never as a JSON-schema transport error.
-	bad := nex.TaskHandoff{ClaimSignature: []byte{1, 2, 3}}
-	bad.Protocol.Spec.Participants = []nex.Public{alice.pub, bob.pub}
+	bad := nex.TaskHandoffV3{Claim: nex.TaskClaimV3{Signature: []byte{1, 2, 3}}}
+	bad.Spec.Participants = []nex.Public{alice.pub, bob.pub}
 	pin := strings.Repeat("a", 64)
 	callTool(alice, "handoff_send", map[string]any{"call": callID, "handoff": bad, "expected_task_id": pin, "expected_result_hash": pin}, true)
 	for _, id := range []string{"invalid", pin} {
 		callTool(bob, "handoff_verify", map[string]any{"expected_task_id": id, "expected_result_hash": pin}, true)
 	}
 
-	// A signed synthetic build review from the Mothers exercise. Keep the
-	// witness's recorded pins separate from the proof supplied by the sender.
-	const task = "405e65cf50ac4fb53ff0e68b7bf98895c4c5f12a3bac7611e3f31ca6f06d26fa"
-	const result = "24cf9493d9e846ff88380c42d62f5b46934196b72dc98e3c3f1992e8913e9469"
+	// Build a native V3 Mothers build-review TaskHandoffV3. Optionally regenerate
+	// testdata/build-handoff.json when COMLINK_UPDATE_GOLDEN=1, and always
+	// strict-decode and verify the on-disk V3 fixture offline plus run live
+	// handoff_send/handoff_verify over the encrypted circuit.
+	witnessID, err := nex.NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	witnessPub, err := witnessID.Public()
+	if err != nil {
+		t.Fatal(err)
+	}
+	goalID := nex.Hash("mcp-mothers-build-goal")
+	taskSpec := nex.TaskSpec{
+		GoalID:            goalID,
+		Nonce:             "mothers-build-review-v3",
+		Purpose:           "Reproduce the Go build for SHA256 93d647cfc5d476b5e736add14434ff84ce0196c94f4d2880ac9e613faef2fab4",
+		Scope:             "mothers/review",
+		SpecificationHash: nex.Hash("mothers-spec"),
+		AcceptanceHash:    nex.Hash("mothers-accept"),
+		FailurePolicyHash: nex.Hash("mothers-fail"),
+		Authority:         alice.pub,
+		Outputs:           []string{"result"},
+	}
+	protoID := nex.Hash("mothers-proto-v3")
+	handoffSpec := nex.ProtocolSpecV3{
+		Version:      nex.ProtocolVersionV3,
+		ProtocolID:   protoID,
+		Nonce:        "mothers-proto-nonce-v3",
+		Purpose:      taskSpec.Purpose,
+		Participants: []nex.Public{alice.pub, bob.pub, witnessPub},
+		Stages: []nex.StageSpec{
+			{
+				ID:               "execute",
+				Name:             "Execute build",
+				Entry:            true,
+				Terminal:         true,
+				Kind:             nex.StageKindWork,
+				AllowedWorkers:   []string{bob.pub.ID()},
+				AllowedWitnesses: []string{witnessPub.ID()},
+				Quorum:           &nex.WitnessQuorum{RequiredM: 1, TotalN: 1, RequiredFamilies: 1},
+			},
+		},
+		ReviewPolicy: nex.GradedReviewPolicy{BlockOnCritical: true, MaxAllowedMajor: 1, MinAverageScore: 0.50},
+	}
+	specDigest, err := handoffSpec.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reportBody := "reproducible build artifact 93d647cfc5d476b5e736add14434ff84ce0196c94f4d2880ac9e613faef2fab4"
+	reportRef := nex.ArtifactRef{
+		Digest:    nex.Hash(reportBody),
+		Size:      uint64(len(reportBody)),
+		MediaType: "text/plain",
+	}
+	stageRep, err := nex.SignStageReport(bob.id, nex.StageReport{
+		ProtocolID:  protoID,
+		SpecDigest:  specDigest,
+		StageID:     "execute",
+		WorkerID:    bob.pub.ID(),
+		ModelFamily: "gemini",
+		Digest:      reportRef.Digest,
+		Summary:     "Go build matches expected SHA256",
+		SubmittedAt: 10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stageChal, err := nex.ComputeReviewChallengeDigest(handoffSpec, "execute", stageRep.Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stageRev, err := nex.SignGradedReview(witnessID, nex.GradedReview{
+		ProtocolID:      protoID,
+		StageID:         "execute",
+		TargetDigest:    stageRep.Digest,
+		ReviewerID:      witnessPub.ID(),
+		ModelFamily:     "anthropic",
+		Severity:        nex.SeverityAdvisory,
+		Approve:         true,
+		Score:           0.98,
+		Assessment:      "verified reproducible build artifact",
+		ChallengeDigest: stageChal,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v3Store, err := nex.OpenProtocolV3Store(filepath.Join(t.TempDir(), "v3store"), make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v3Store.Create(handoffSpec); err != nil {
+		t.Fatal(err)
+	}
+	transcript := nex.ProtocolV3Transcript{
+		ProtocolID: protoID,
+		Stages: []nex.StageExecution{
+			{StageID: "execute", Report: &stageRep, Reviews: []nex.GradedReview{stageRev}, Status: nex.QuorumAccepted},
+		},
+	}
+	tIdx, err := v3Store.RecordTranscript(protoID, transcript, nil, nex.TrustedSoDContextV3{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	term, err := nex.SignTaskTerminalBindingV3(alice.id, nex.TaskTerminalBindingV3{
+		GoalID:               goalID,
+		TaskID:               taskSpec.ID(),
+		AuthorityID:          alice.pub.ID(),
+		WorkerID:             bob.pub.ID(),
+		ProtocolID:           protoID,
+		SpecDigest:           specDigest,
+		TranscriptDigest:     tIdx.TranscriptDigest,
+		Generation:           1,
+		FinalizedAtHeight:    10,
+		SelectedStageID:      "execute",
+		SelectedReportDigest: stageRep.Digest,
+		WorkOutcome:          nex.WorkCompleted,
+		ResolutionOutcome:    "accept",
+		Outcome:              nex.TaskAccepted,
+		ProtocolPhase:        "complete",
+		Disposition:          nex.DispositionContinue,
+		Manifest: &nex.EvidenceManifest{
+			Outputs:    []nex.NamedArtifact{{Name: "result", Ref: reportRef}},
+			MethodHash: nex.Hash("go-build"),
+		},
+		Artifacts:  []nex.TaskArtifact{{Slot: "result", Digest: reportRef.Digest}},
+		ReasonHash: nex.Hash("reproducible-build-verified"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v3Store.Finalize(protoID, alice.pub, term, nil, nex.TrustedSoDContextV3{}); err != nil {
+		t.Fatal(err)
+	}
+	finBundle, err := v3Store.ExportBundle(protoID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err := nex.SignTaskClaimV3(alice.id, nex.TaskClaimV3{
+		GoalID:             goalID,
+		TaskID:             taskSpec.ID(),
+		AuthorityID:        alice.pub.ID(),
+		WorkerID:           bob.pub.ID(),
+		RequestID:          "claim-mothers-v3",
+		ProtocolID:         protoID,
+		SpecDigest:         specDigest,
+		ExpectedGeneration: 0,
+		Generation:         1,
+		LeaseUntilHeight:   14,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handoff, err := nex.BuildTaskHandoffV3(taskSpec, claim, finBundle.Spec, finBundle.Transcript, finBundle.Terminal, nil, nex.TrustedSoDContextV3{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.Getenv("COMLINK_UPDATE_GOLDEN") == "1" {
+		rawFixture, err := json.MarshalIndent(handoff, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile("testdata/build-handoff.json", append(rawFixture, '\n'), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	proof, err := os.ReadFile("testdata/build-handoff.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected := map[string]any{"expected_task_id": task, "expected_result_hash": result}
+	diskHandoff, err := nex.DecodeTaskHandoffV3Strict(proof)
+	if err != nil {
+		t.Fatalf("DecodeTaskHandoffV3Strict(testdata/build-handoff.json): %v", err)
+	}
+	if _, _, err := nex.VerifyTaskHandoffV3(diskHandoff, nex.TaskHandoffV3Pins{
+		ExpectedTaskID:     diskHandoff.Task.ID(),
+		ExpectedResultHash: nex.Hash(diskHandoff.Result),
+		ExpectedGoalID:     diskHandoff.Task.GoalID,
+		ExpectedAuthority:  diskHandoff.Task.Authority.ID(),
+	}); err != nil {
+		t.Fatalf("VerifyTaskHandoffV3(testdata/build-handoff.json): %v", err)
+	}
+
+	taskID := taskSpec.ID()
+	resultHash := nex.Hash(handoff.Result)
+	expected := map[string]any{
+		"expected_task_id":     taskID,
+		"expected_result_hash": resultHash,
+		"expected_goal_id":     goalID,
+		"expected_authority":   alice.pub.ID(),
+	}
 	callTool(bob, "handoff_verify", expected, true)
 	callTool(alice, "handoff_send", map[string]any{
-		"call": callID, "handoff": json.RawMessage(proof),
-		"expected_task_id": task, "expected_result_hash": result,
+		"call":                 callID,
+		"handoff":              handoff,
+		"expected_task_id":     taskID,
+		"expected_result_hash": resultHash,
+		"expected_goal_id":     goalID,
+		"expected_authority":   alice.pub.ID(),
 	}, false)
 	waitEvent(bob, "agreement")
-	callTool(bob, "handoff_verify", map[string]any{"expected_task_id": task, "expected_result_hash": pin}, true)
+	callTool(bob, "handoff_verify", map[string]any{"expected_task_id": taskID, "expected_result_hash": pin}, true)
 	var verified struct {
 		Task    string `json:"task_id"`
 		Result  string `json:"result_hash"`
@@ -353,31 +539,72 @@ func TestV3MCPToolsOfflineAndEndToEndCircuit(t *testing.T) {
 	if err := json.Unmarshal(callTool(bob, "handoff_verify", expected, false), &verified); err != nil {
 		t.Fatal(err)
 	}
-	if verified.Task != task || verified.Result != result || verified.Outcome != "accepted" ||
-		verified.Head != "45439a524bf80b644ace563b299a18ce5218a99b2017e8f4502c938fc0d38550" {
+	if verified.Task != taskID || verified.Result != resultHash || verified.Outcome != string(nex.TaskAccepted) || verified.Head != handoff.Result.Head {
 		t.Fatalf("verified the wrong build handoff: %+v", verified)
 	}
 
-	// An answered call can authenticate a locally stored specification. A
-	// caller cannot ask a handset to vouch for arbitrary supplied hashes.
+	// An answered call can authenticate a locally stored V3 specification.
+	// Obsolete V1/V2 top-level "outcome" and "scope" fields must fail closed under strict schema validation.
+	if _, obsErr := alice.client.CallTool(ctx, &mcp.CallToolParams{
+		Name: "agreement_open",
+		Arguments: map[string]any{
+			"call": callID, "purpose": "obsolete", "outcome": "file", "scope": "build", "nonce": "obsolete-v1",
+		},
+	}); obsErr == nil || !strings.Contains(obsErr.Error(), "additional properties") {
+		t.Fatalf("expected schema rejection for obsolete outcome/scope fields, got %v", obsErr)
+	}
 	var opened agreementToolResult
-	args := map[string]any{"call": callID, "purpose": "compute", "outcome": "file", "scope": "build", "nonce": "test-compute",
-		"terms": map[string]any{"version": 2, "task_id": nex.Hash("example"), "generation": 2, "specification_hash": nex.Hash("job"), "limits_hash": nex.Hash("limits")}}
+	args := map[string]any{
+		"call": callID, "purpose": "compute", "nonce": "test-compute",
+		"terms": map[string]any{
+			"stage_id":            "execute",
+			"stage_name":          "Compute build",
+			"task_id":             nex.Hash("example"),
+			"generation":          2,
+			"specification_hash":  nex.Hash("job"),
+			"acceptance_hash":     nex.Hash("accept"),
+			"failure_policy_hash": nex.Hash("fail"),
+			"success_artifacts":   []string{"result"},
+		},
+	}
 	if err := json.Unmarshal(callTool(alice, "agreement_open", args, false), &opened); err != nil {
 		t.Fatal(err)
 	}
 	waitEvent(bob, "agreement")
 	lookup := map[string]any{"call": callID, "protocol_id": opened.Agreement.AgreementID}
+	var openBinding struct {
+		View nex.ProtocolV3DerivedIndex `json:"view"`
+		Self string                     `json:"self_id"`
+		Peer string                     `json:"peer_id"`
+	}
+	if err := json.Unmarshal(callTool(bob, "agreement_view", lookup, false), &openBinding); err != nil {
+		t.Fatal(err)
+	}
+	if openBinding.Self != bob.pub.ID() || openBinding.Peer != alice.pub.ID() || openBinding.View.ProtocolID != opened.Agreement.AgreementID {
+		t.Fatalf("unexpected open call binding: %+v", openBinding)
+	}
+	// Finalize the 2-party agreement so the sealed ProtocolSpecV3 is queryable via agreement_view.
+	callTool(bob, "agreement_apply", map[string]any{
+		"call": callID, "protocol_id": opened.Agreement.AgreementID, "request": "rep-compute",
+		"action": "report", "summary": "computed build artifact", "artifacts": []nex.NamedArtifact{{Name: "result", Ref: reportRef}},
+	}, false)
+	waitEvent(alice, "agreement")
+	callTool(alice, "agreement_apply", map[string]any{
+		"call": callID, "protocol_id": opened.Agreement.AgreementID, "request": "fin-compute",
+		"action": "finalize", "outcome": string(nex.TaskAccepted), "goal_id": goalID, "task_id": nex.Hash("example"),
+		"generation": 2, "artifacts": []nex.NamedArtifact{{Name: "result", Ref: reportRef}},
+	}, false)
+	waitEvent(bob, "agreement")
 	var binding struct {
-		Spec nex.ProtocolSpec `json:"spec"`
-		Self string           `json:"self_id"`
-		Peer string           `json:"peer_id"`
+		Spec nex.ProtocolSpecV3 `json:"spec"`
+		Self string             `json:"self_id"`
+		Peer string             `json:"peer_id"`
 	}
 	if err := json.Unmarshal(callTool(bob, "agreement_view", lookup, false), &binding); err != nil {
 		t.Fatal(err)
 	}
-	if binding.Self != bob.pub.ID() || binding.Peer != alice.pub.ID() || binding.Spec.TaskID != nex.Hash("example") || binding.Spec.Generation != 2 || nex.Hash(binding.Spec) != opened.Agreement.AgreementID || binding.Spec.Roles[1].LimitsHash != nex.Hash("limits") {
-		t.Fatalf("unexpected call binding: %+v", binding)
+	if binding.Self != bob.pub.ID() || binding.Peer != alice.pub.ID() || binding.Spec.ProtocolID != opened.Agreement.AgreementID || binding.Spec.Purpose != "compute" || len(binding.Spec.Stages) == 0 || binding.Spec.Stages[0].Name != "Compute build" {
+		t.Fatalf("unexpected finalized call binding: %+v", binding)
 	}
 	lookup["call"] = "unanswered"
 	callTool(bob, "agreement_view", lookup, true)

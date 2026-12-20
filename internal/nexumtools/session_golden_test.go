@@ -31,10 +31,10 @@ const (
 )
 
 type goldenManifest struct {
-	ProtocolV1ID      string            `json:"protocol_v1_id"`
-	ProtocolV1Head    string            `json:"protocol_v1_head"`
-	ProtocolV2ID      string            `json:"protocol_v2_id"`
-	ProtocolV2Head    string            `json:"protocol_v2_head"`
+	ProtocolP1ID      string            `json:"protocol_p1_id"`
+	ProtocolP1Head    string            `json:"protocol_p1_head"`
+	ProtocolP2ID      string            `json:"protocol_p2_id"`
+	ProtocolP2Head    string            `json:"protocol_p2_head"`
 	AccordID          string            `json:"accord_id"`
 	AccordHead        string            `json:"accord_head"`
 	CausalSoDID       string            `json:"causal_sod_id"`
@@ -48,7 +48,7 @@ type goldenManifest struct {
 	ChunkCount        int               `json:"chunk_count"`
 	EnvelopesSHA256   map[string]string `json:"envelopes_sha256"`
 	StoreSubdirs      []string          `json:"store_subdirs"`
-	ExpectedPendingV2 string            `json:"expected_pending_v2"`
+	ExpectedPendingV3 string            `json:"expected_pending_v3"`
 }
 
 type goldenArtifacts struct {
@@ -138,93 +138,145 @@ func generateGoldenV1(t *testing.T) goldenArtifacts {
 		}
 	}
 
-	// 1. Protocol v1: open -> admit -> ack (fully converged in Alice's store).
-	v1OpenResp, v1Open, err := alice.OpenAgreement(bobPub, "golden v1 purpose", "golden v1 outcome", "golden/v1", "golden-v1-nonce")
+	// 1. Native V3 Protocol p1: open -> report -> finalize (fully converged in Alice's store).
+	p1OpenResp, p1Open, err := alice.OpenAgreement(bobPub, "golden v3 settled", "golden-v3-p1-nonce")
 	if err != nil {
 		t.Fatal(err)
 	}
-	v1OpenAck := mustAck("v1-open", bob, v1Open, alicePub)
-	mustFeedAck("v1-open-ack", alice, v1OpenAck, bobPub)
+	p1OpenAck := mustAck("p1-open", bob, p1Open, alicePub)
+	mustFeedAck("p1-open-ack", alice, p1OpenAck, bobPub)
 
-	_, v1Admit, send, err := alice.Apply(session.ApplyInput{
-		ProtocolID:  v1OpenResp.AgreementID,
-		Request:     "v1-alice-admit",
-		Action:      "admit",
-		Destination: goldenTenantBob,
+	p1Body := []byte("golden settled v3 artifact")
+	p1Ref := nex.ArtifactRef{
+		Digest:    sha256Hex(p1Body),
+		Size:      uint64(len(p1Body)),
+		MediaType: "text/plain",
+	}
+	_, p1Report, send, err := bob.Apply(session.ApplyInput{
+		ProtocolID:  p1OpenResp.AgreementID,
+		Request:     "p1-bob-report",
+		Action:      "report",
+		Destination: goldenTenantAlice,
+		ModelFamily: "gemini",
+		Summary:     "golden p1 deliverable",
+		Artifacts:   []nex.NamedArtifact{{Name: "answer", Ref: p1Ref}},
 	})
 	if err != nil || !send {
-		t.Fatalf("v1 admit: send=%v err=%v", send, err)
+		t.Fatalf("p1 report: send=%v err=%v", send, err)
 	}
-	v1AdmitAck := mustAck("v1-admit", bob, v1Admit, alicePub)
-	mustFeedAck("v1-admit-ack", alice, v1AdmitAck, bobPub)
-	v1View, _, err := alice.View(v1OpenResp.AgreementID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	envs["proto_v1_open.env"] = v1Open
-	envs["proto_v1_open_ack.env"] = v1OpenAck
-	envs["proto_v1_apply_admit.env"] = v1Admit
-	envs["proto_v1_apply_admit_ack.env"] = v1AdmitAck
+	p1ReportAck := mustAck("p1-report", alice, p1Report, bobPub)
+	mustFeedAck("p1-report-ack", bob, p1ReportAck, alicePub)
 
-	// 2. Protocol v2: open (acked) -> admit (left pending in Alice's store; ack saved for replay check).
+	_, p1Fin, send, err := alice.Apply(session.ApplyInput{
+		ProtocolID:  p1OpenResp.AgreementID,
+		Request:     "p1-alice-finalize",
+		Action:      "finalize",
+		Destination: goldenTenantBob,
+		Outcome:     nex.TaskAccepted,
+		GoalID:      nex.Hash("golden-goal-1"),
+		TaskID:      nex.Hash("golden-task-1"),
+		Generation:  1,
+		Artifacts:   []nex.NamedArtifact{{Name: "answer", Ref: p1Ref}},
+	})
+	if err != nil || !send {
+		t.Fatalf("p1 finalize: send=%v err=%v", send, err)
+	}
+	p1FinAck := mustAck("p1-finalize", bob, p1Fin, alicePub)
+	mustFeedAck("p1-finalize-ack", alice, p1FinAck, bobPub)
+	p1View, p1Accepted, err := alice.View(p1OpenResp.AgreementID)
+	if err != nil || !p1Accepted {
+		t.Fatalf("p1 view=%+v accepted=%v err=%v", p1View, p1Accepted, err)
+	}
+	envs["proto_p1_open.env"] = p1Open
+	envs["proto_p1_open_ack.env"] = p1OpenAck
+	envs["proto_p1_report.env"] = p1Report
+	envs["proto_p1_report_ack.env"] = p1ReportAck
+	envs["proto_p1_finalize.env"] = p1Fin
+	envs["proto_p1_finalize_ack.env"] = p1FinAck
+
+	// 2. Native V3 Protocol p2: open (acked) -> report (acked) -> finalize (left pending in Alice's store; ack saved for replay check).
 	height = 1
-	v2OpenResp, v2Open, err := alice.OpenAgreementV2(bobPub, "golden v2 purpose", "golden v2 outcome", "golden/v2", "golden-v2-nonce")
+	p2OpenResp, p2Open, err := alice.OpenAgreement(bobPub, "golden v3 pending", "golden-v3-p2-nonce")
 	if err != nil {
 		t.Fatal(err)
 	}
-	v2OpenAck := mustAck("v2-open", bob, v2Open, alicePub)
-	mustFeedAck("v2-open-ack", alice, v2OpenAck, bobPub)
+	p2OpenAck := mustAck("p2-open", bob, p2Open, alicePub)
+	mustFeedAck("p2-open-ack", alice, p2OpenAck, bobPub)
 
 	height = 2
-	_, v2Admit, send, err := alice.Apply(session.ApplyInput{
-		ProtocolID:  v2OpenResp.AgreementID,
-		Request:     "v2-alice-admit",
-		Action:      "admit",
-		Destination: goldenTenantBob,
+	_, p2Report, send, err := bob.Apply(session.ApplyInput{
+		ProtocolID:  p2OpenResp.AgreementID,
+		Request:     "p2-bob-report",
+		Action:      "report",
+		Destination: goldenTenantAlice,
+		ModelFamily: "gemini",
+		Summary:     "golden p2 deliverable",
+		Artifacts:   []nex.NamedArtifact{{Name: "answer", Ref: p1Ref}},
 	})
 	if err != nil || !send {
-		t.Fatalf("v2 admit: send=%v err=%v", send, err)
+		t.Fatalf("p2 report: send=%v err=%v", send, err)
 	}
-	v2AdmitAck := mustAck("v2-admit", bob, v2Admit, alicePub)
-	// Intentionally omit feeding v2AdmitAck to alice so PendingPeerEnvelopes has 1 pending item on disk.
-	v2View, _, err := alice.View(v2OpenResp.AgreementID)
+	p2ReportAck := mustAck("p2-report", alice, p2Report, bobPub)
+	mustFeedAck("p2-report-ack", bob, p2ReportAck, alicePub)
+
+	_, p2Fin, send, err := alice.Apply(session.ApplyInput{
+		ProtocolID:  p2OpenResp.AgreementID,
+		Request:     "p2-alice-finalize",
+		Action:      "finalize",
+		Destination: goldenTenantBob,
+		Outcome:     nex.TaskAccepted,
+		GoalID:      nex.Hash("golden-goal-2"),
+		TaskID:      nex.Hash("golden-task-2"),
+		Generation:  1,
+		Artifacts:   []nex.NamedArtifact{{Name: "answer", Ref: p1Ref}},
+	})
+	if err != nil || !send {
+		t.Fatalf("p2 finalize: send=%v err=%v", send, err)
+	}
+	p2FinAck := mustAck("p2-finalize", bob, p2Fin, alicePub)
+	// Intentionally omit feeding p2FinAck to alice so PendingPeerEnvelopes has 1 pending item on disk.
+	p2View, _, err := alice.View(p2OpenResp.AgreementID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	envs["proto_v2_open.env"] = v2Open
-	envs["proto_v2_open_ack.env"] = v2OpenAck
-	envs["proto_v2_apply_admit.env"] = v2Admit
-	envs["proto_v2_apply_admit_ack.env"] = v2AdmitAck
+	envs["proto_p2_open.env"] = p2Open
+	envs["proto_p2_open_ack.env"] = p2OpenAck
+	envs["proto_p2_report.env"] = p2Report
+	envs["proto_p2_report_ack.env"] = p2ReportAck
+	envs["proto_p2_finalize.env"] = p2Fin
+	envs["proto_p2_finalize_ack.env"] = p2FinAck
 
-	// 3. Wire v2 Accord (comlink-agreement-v2\n): open -> public vote -> ack.
-	accSpec := nex.AccordSpec{
-		Version:      nex.AccordVersion,
-		Nonce:        "golden-accord-v2-nonce",
-		Purpose:      "golden accord v2 decision",
-		Scope:        "golden/accord",
-		PolicyHash:   nex.Hash("golden-accord-policy"),
-		Participants: []nex.Public{alicePub, bobPub},
-		Roles: []nex.AccordRoleGrant{
-			{ID: "r-alice", Actor: alicePub.ID(), Scope: "golden/accord", Permissions: []nex.AccordPermission{nex.AccordPermitVote, nex.AccordPermitResolve}, Weight: 1, ExpiresAtHeight: 40, LimitsHash: nex.Hash("golden-limit")},
-			{ID: "r-bob", Actor: bobPub.ID(), Scope: "golden/accord", Permissions: []nex.AccordPermission{nex.AccordPermitVote}, Weight: 1, ExpiresAtHeight: 40, LimitsHash: nex.Hash("golden-limit")},
+	// 3. Native V3 PublicAccordV3 (comlink-agreement-v3\n): open -> public ballot -> resolve -> ack.
+	accID := nex.Hash("golden-accord-v3-id")
+	accSpec := nex.PublicAccordV3Spec{
+		WireGeneration:     nex.WireGenerationV3,
+		WireSchema:         nex.WireSchemaV3,
+		WireKind:           nex.WireKindAccordPublicV3,
+		AccordID:           accID,
+		Nonce:              "golden-accord-v3-nonce",
+		Purpose:            "golden accord v3 decision",
+		Scope:              "golden/accord",
+		PolicyHash:         nex.Hash("golden-accord-policy"),
+		Privacy:            nex.BallotPrivacyPublic,
+		Participants:       []nex.Public{alicePub, bobPub},
+		ResolveAuthorities: []string{alicePub.ID()},
+		Voters: []nex.TwoPhaseVoter{
+			{Actor: alicePub.ID(), Weight: 1},
+			{Actor: bobPub.ID(), Weight: 1},
 		},
-		Options: []nex.AccordOption{
-			{ID: "opt-a", Title: "Option A", Priority: 1, Binding: nex.OptionBinding{Kind: nex.BindingDisposition, Disposition: "continue", ActionHash: nex.Hash("act-a"), ParametersHash: nex.Hash("par-a")}},
-			{ID: "opt-b", Title: "Option B", Priority: 2, Binding: nex.OptionBinding{Kind: nex.BindingDisposition, Disposition: "hold", ActionHash: nex.Hash("act-b"), ParametersHash: nex.Hash("par-b")}},
+		GenesisOptions: []nex.AccordOption{
+			{ID: "opt-a", Title: "Option A", Priority: 1, Binding: nex.OptionBinding{Kind: nex.BindingDisposition, Disposition: nex.DispositionContinue, ActionHash: nex.Hash("act-a"), ParametersHash: nex.Hash("par-a")}},
+			{ID: "opt-b", Title: "Option B", Priority: 2, Binding: nex.OptionBinding{Kind: nex.BindingDisposition, Disposition: nex.DispositionHold, ActionHash: nex.Hash("act-b"), ParametersHash: nex.Hash("par-b")}},
 		},
-		VoteByHeight:    30,
-		ResolveByHeight: 40,
-		Rules: nex.DecisionRules{
-			BallotMode:             nex.BallotSingleChoice,
-			BallotPrivacy:          nex.BallotPrivacyPublic,
-			MinParticipationCount:  1,
-			MinParticipationWeight: 1,
-			MinApprovalCount:       1,
-			MinApprovalWeight:      1,
-			Veto:                   nex.VetoPolicy{Mode: nex.VetoDisabled},
-			TieBreak:               nex.TieBreakDeadlock,
-		},
-		MaxEvents: 32,
+		MaxOptions:             2,
+		BallotMode:             nex.BallotSingleChoice,
+		MinParticipationCount:  1,
+		MinParticipationWeight: 1,
+		MinApprovalCount:       1,
+		MinApprovalWeight:      1,
+		TieBreak:               nex.TieBreakDeadlock,
+		VoteCloseAt:            300,
+		ResolveByAt:            400,
 	}
 	accView0, accOpen, err := alice.OpenAccord(accSpec)
 	if err != nil {
@@ -233,31 +285,25 @@ func generateGoldenV1(t *testing.T) goldenArtifacts {
 	accOpenAck := mustAck("accord-open", bob, accOpen, alicePub)
 	mustFeedAck("accord-open-ack", alice, accOpenAck, bobPub)
 
-	voteCmd := nex.AccordCommand{
-		RequestID: "acc-alice-vote-1",
-		AccordID:  accView0.ID,
-		Head:      accView0.Head,
-		Actor:     alicePub.ID(),
-		GrantID:   "r-alice",
-		Scope:     "golden/accord",
-		Action:    "vote",
-		Height:    5,
-		Vote: &nex.VotePayload{
-			OptionID:      "opt-a",
-			Position:      nex.BallotApprove,
-			RationaleHash: nex.Hash("golden-vote-rationale"),
-		},
-	}
-	accView1, accVote, err := alice.ApplyAccord(accView0.ID, voteCmd, nil, 5)
+	_, accVote, err := alice.CastPublicBallot(accSpec.AccordID, 1, map[string]nex.BallotPosition{"opt-a": nex.BallotApprove}, nex.Hash("golden-vote-rationale"), 5)
 	if err != nil {
 		t.Fatal(err)
 	}
 	accVoteAck := mustAck("accord-vote", bob, accVote, alicePub)
 	mustFeedAck("accord-vote-ack", alice, accVoteAck, bobPub)
-	envs["accord_v2_open.env"] = accOpen
-	envs["accord_v2_open_ack.env"] = accOpenAck
-	envs["accord_v2_apply_vote.env"] = accVote
-	envs["accord_v2_apply_vote_ack.env"] = accVoteAck
+
+	accView1, accResolve, err := alice.ResolvePublicAccord(accSpec.AccordID, nex.Hash("golden-accord-resolve"), 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accResolveAck := mustAck("accord-resolve", bob, accResolve, alicePub)
+	mustFeedAck("accord-resolve-ack", alice, accResolveAck, bobPub)
+	envs["accord_v3_open.env"] = accOpen
+	envs["accord_v3_open_ack.env"] = accOpenAck
+	envs["accord_v3_apply_vote.env"] = accVote
+	envs["accord_v3_apply_vote_ack.env"] = accVoteAck
+	envs["accord_v3_resolve.env"] = accResolve
+	envs["accord_v3_resolve_ack.env"] = accResolveAck
 
 	// 4. Wire v3 (comlink-agreement-v3\n): CausalSoD + StreamingWorkReport (both fully deterministic).
 	sodBundle := nex.CausalSoDProofBundle{
@@ -349,11 +395,11 @@ func generateGoldenV1(t *testing.T) goldenArtifacts {
 	}
 
 	manifest := goldenManifest{
-		ProtocolV1ID:      v1OpenResp.AgreementID,
-		ProtocolV1Head:    v1View.Head,
-		ProtocolV2ID:      v2OpenResp.AgreementID,
-		ProtocolV2Head:    v2View.Head,
-		AccordID:          accView0.ID,
+		ProtocolP1ID:      p1OpenResp.AgreementID,
+		ProtocolP1Head:    p1View.TerminalHead,
+		ProtocolP2ID:      p2OpenResp.AgreementID,
+		ProtocolP2Head:    p2View.TerminalHead,
+		AccordID:          accView0.Spec.AccordID,
 		AccordHead:        accView1.Head,
 		CausalSoDID:       sodRec.ProofID,
 		CausalSoDDigest:   sodRec.Digest,
@@ -366,7 +412,7 @@ func generateGoldenV1(t *testing.T) goldenArtifacts {
 		ChunkCount:        len(frames),
 		EnvelopesSHA256:   hashes,
 		StoreSubdirs:      []string{"profile.accords", "profile.agreements", "profile.handoffs", "profile.outbox", "profile.peersync", "profile.v3"},
-		ExpectedPendingV2: "proto_v2_apply_admit.env",
+		ExpectedPendingV3: "proto_p2_finalize.env",
 	}
 	return goldenArtifacts{
 		manifest:  manifest,
@@ -495,15 +541,18 @@ func TestGoldenV1EnvelopesAndStore(t *testing.T) {
 		committed[name] = raw
 	}
 
-	// 3. Verify wire prefixes & replay every committed golden envelope into a fresh peer session (bob).
+	// 3. Verify wire prefixes & replay every committed golden envelope into fresh peer sessions.
 	prefixChecks := map[string]string{
-		"proto_v1_open.env":        "comlink-agreement-v1\n",
-		"proto_v1_open_ack.env":    "comlink-agreement-v1\n",
-		"proto_v1_apply_admit.env": "comlink-agreement-v1\n",
-		"proto_v2_open.env":        "comlink-agreement-v1\n",
-		"proto_v2_apply_admit.env": "comlink-agreement-v1\n",
-		"accord_v2_open.env":       "comlink-agreement-v2\n",
-		"accord_v2_apply_vote.env": "comlink-agreement-v2\n",
+		"proto_p1_open.env":        "comlink-agreement-v3\n",
+		"proto_p1_open_ack.env":    "comlink-agreement-v3\n",
+		"proto_p1_report.env":      "comlink-agreement-v3\n",
+		"proto_p1_finalize.env":    "comlink-agreement-v3\n",
+		"proto_p2_open.env":        "comlink-agreement-v3\n",
+		"proto_p2_report.env":      "comlink-agreement-v3\n",
+		"proto_p2_finalize.env":    "comlink-agreement-v3\n",
+		"accord_v3_open.env":       "comlink-agreement-v3\n",
+		"accord_v3_apply_vote.env": "comlink-agreement-v3\n",
+		"accord_v3_resolve.env":    "comlink-agreement-v3\n",
 		"causal_sod_v3.env":        "comlink-agreement-v3\n",
 		"streaming_report_v3.env":  "comlink-agreement-v3\n",
 	}
@@ -520,6 +569,7 @@ func TestGoldenV1EnvelopesAndStore(t *testing.T) {
 	bobID, bobPub := goldenTestIdentity(t, "bob")
 	var replayHeight uint64 = 1
 	bob, _ := openGoldenSession(t, filepath.Join(t.TempDir(), "bob-replay"), "bob", goldenTenantBob, bobID, func() uint64 { return replayHeight })
+	aliceReplay, _ := openGoldenSession(t, filepath.Join(t.TempDir(), "alice-replay"), "alice-replay", goldenTenantAlice, aliceID, func() uint64 { return replayHeight })
 
 	replay := func(envName, ackName string) {
 		t.Helper()
@@ -531,13 +581,77 @@ func TestGoldenV1EnvelopesAndStore(t *testing.T) {
 			t.Fatalf("ack for %s drifted from golden %s", envName, ackName)
 		}
 	}
-	replay("proto_v1_open.env", "proto_v1_open_ack.env")
-	replay("proto_v1_apply_admit.env", "proto_v1_apply_admit_ack.env")
-	replay("proto_v2_open.env", "proto_v2_open_ack.env")
+	replayToAlice := func(envName, ackName string) {
+		t.Helper()
+		ack, isAck, err := aliceReplay.IncomingWithAck(committed[envName], bobPub)
+		if err != nil || isAck {
+			t.Fatalf("alice.IncomingWithAck(%s): isAck=%v err=%v", envName, isAck, err)
+		}
+		if !bytes.Equal(ack, committed[ackName]) {
+			t.Fatalf("ack for %s drifted from golden %s", envName, ackName)
+		}
+	}
+	p1Body := []byte("golden settled v3 artifact")
+	p1Ref := nex.ArtifactRef{
+		Digest:    sha256Hex(p1Body),
+		Size:      uint64(len(p1Body)),
+		MediaType: "text/plain",
+	}
+
+	replay("proto_p1_open.env", "proto_p1_open_ack.env")
+	if _, openEnv, err := aliceReplay.OpenAgreement(bobPub, "golden v3 settled", "golden-v3-p1-nonce"); err != nil || !bytes.Equal(openEnv, committed["proto_p1_open.env"]) {
+		t.Fatalf("aliceReplay OpenAgreement(p1) drift err=%v", err)
+	}
+	if _, isAck, err := aliceReplay.IncomingWithAck(committed["proto_p1_open_ack.env"], bobPub); err != nil || !isAck {
+		t.Fatalf("aliceReplay p1 open ack err=%v", err)
+	}
+	_, repEnv1, send, err := bob.Apply(session.ApplyInput{
+		ProtocolID:  want.ProtocolP1ID,
+		Request:     "p1-bob-report",
+		Action:      "report",
+		Destination: goldenTenantAlice,
+		ModelFamily: "gemini",
+		Summary:     "golden p1 deliverable",
+		Artifacts:   []nex.NamedArtifact{{Name: "answer", Ref: p1Ref}},
+	})
+	if err != nil || !send || !bytes.Equal(repEnv1, committed["proto_p1_report.env"]) {
+		t.Fatalf("bob replay p1 report drifted send=%v err=%v", send, err)
+	}
+	replayToAlice("proto_p1_report.env", "proto_p1_report_ack.env")
+	if _, isAck, err := bob.IncomingWithAck(committed["proto_p1_report_ack.env"], alicePub); err != nil || !isAck {
+		t.Fatalf("bob p1 report ack err=%v", err)
+	}
+	replay("proto_p1_finalize.env", "proto_p1_finalize_ack.env")
+
+	replay("proto_p2_open.env", "proto_p2_open_ack.env")
+	if _, openEnv, err := aliceReplay.OpenAgreement(bobPub, "golden v3 pending", "golden-v3-p2-nonce"); err != nil || !bytes.Equal(openEnv, committed["proto_p2_open.env"]) {
+		t.Fatalf("aliceReplay OpenAgreement(p2) drift err=%v", err)
+	}
+	if _, isAck, err := aliceReplay.IncomingWithAck(committed["proto_p2_open_ack.env"], bobPub); err != nil || !isAck {
+		t.Fatalf("aliceReplay p2 open ack err=%v", err)
+	}
 	replayHeight = 2
-	replay("proto_v2_apply_admit.env", "proto_v2_apply_admit_ack.env")
-	replay("accord_v2_open.env", "accord_v2_open_ack.env")
-	replay("accord_v2_apply_vote.env", "accord_v2_apply_vote_ack.env")
+	_, repEnv2, send, err := bob.Apply(session.ApplyInput{
+		ProtocolID:  want.ProtocolP2ID,
+		Request:     "p2-bob-report",
+		Action:      "report",
+		Destination: goldenTenantAlice,
+		ModelFamily: "gemini",
+		Summary:     "golden p2 deliverable",
+		Artifacts:   []nex.NamedArtifact{{Name: "answer", Ref: p1Ref}},
+	})
+	if err != nil || !send || !bytes.Equal(repEnv2, committed["proto_p2_report.env"]) {
+		t.Fatalf("bob replay p2 report drifted send=%v err=%v", send, err)
+	}
+	replayToAlice("proto_p2_report.env", "proto_p2_report_ack.env")
+	if _, isAck, err := bob.IncomingWithAck(committed["proto_p2_report_ack.env"], alicePub); err != nil || !isAck {
+		t.Fatalf("bob p2 report ack err=%v", err)
+	}
+	replay("proto_p2_finalize.env", "proto_p2_finalize_ack.env")
+
+	replay("accord_v3_open.env", "accord_v3_open_ack.env")
+	replay("accord_v3_apply_vote.env", "accord_v3_apply_vote_ack.env")
+	replay("accord_v3_resolve.env", "accord_v3_resolve_ack.env")
 	replay("causal_sod_v3.env", "causal_sod_v3_ack.env")
 	replay("streaming_report_v3.env", "streaming_report_v3_ack.env")
 
@@ -600,46 +714,46 @@ func TestGoldenV1EnvelopesAndStore(t *testing.T) {
 	var aliceHeight uint64 = 10
 	alice, aliceProfile := openGoldenSession(t, storeWork, "alice", goldenTenantAlice, aliceID, func() uint64 { return aliceHeight })
 
-	v1View, _, err := alice.View(want.ProtocolV1ID)
-	if err != nil || v1View.Head != want.ProtocolV1Head || v1View.Phase != "admission" || len(v1View.Admitted) != 1 {
-		t.Fatalf("reopened v1 view = %+v err=%v", v1View, err)
+	p1View, p1Accepted, err := alice.View(want.ProtocolP1ID)
+	if err != nil || !p1Accepted || p1View.TerminalHead != want.ProtocolP1Head || p1View.ProtocolPhase != "complete" {
+		t.Fatalf("reopened p1 view = %+v accepted=%v err=%v", p1View, p1Accepted, err)
 	}
-	v1Conv, err := alice.PeerConvergence(want.ProtocolV1ID)
-	if err != nil || !v1Conv[bobPub.ID()].Converged {
-		t.Fatalf("reopened v1 convergence = %+v err=%v", v1Conv, err)
+	p1Conv, err := alice.PeerConvergence(want.ProtocolP1ID)
+	if err != nil || !p1Conv[bobPub.ID()].Converged {
+		t.Fatalf("reopened p1 convergence = %+v err=%v", p1Conv, err)
 	}
 
-	v2View, _, err := alice.View(want.ProtocolV2ID)
-	if err != nil || v2View.Head != want.ProtocolV2Head {
-		t.Fatalf("reopened v2 view = %+v err=%v", v2View, err)
+	p2View, p2Accepted, err := alice.View(want.ProtocolP2ID)
+	if err != nil || !p2Accepted || p2View.TerminalHead != want.ProtocolP2Head || p2View.ProtocolPhase != "complete" {
+		t.Fatalf("reopened p2 view = %+v accepted=%v err=%v", p2View, p2Accepted, err)
 	}
-	v2Bundle, err := alice.ExportBundle(want.ProtocolV2ID)
-	if err != nil || v2Bundle.Spec.Version != nex.ProtocolVersionV2 {
-		t.Fatalf("reopened v2 bundle version = %d err=%v", v2Bundle.Spec.Version, err)
+	p2Bundle, err := alice.ExportBundle(want.ProtocolP2ID)
+	if err != nil || p2Bundle.Spec.Version != nex.ProtocolVersionV3 {
+		t.Fatalf("reopened p2 bundle version = %d err=%v", p2Bundle.Spec.Version, err)
 	}
-	v2Conv, err := alice.PeerConvergence(want.ProtocolV2ID)
-	if err != nil || v2Conv[bobPub.ID()].Converged || v2Conv[bobPub.ID()].PendingSteps != 1 {
-		t.Fatalf("reopened v2 convergence = %+v err=%v", v2Conv, err)
+	p2Conv, err := alice.PeerConvergence(want.ProtocolP2ID)
+	if err != nil || p2Conv[bobPub.ID()].Converged || p2Conv[bobPub.ID()].PendingSteps != 1 {
+		t.Fatalf("reopened p2 convergence = %+v err=%v", p2Conv, err)
 	}
 	pending, err := alice.PendingPeerEnvelopes(bobPub.ID(), "")
-	if err != nil || len(pending) != 1 || !bytes.Equal(pending[0], committed[want.ExpectedPendingV2]) {
+	if err != nil || len(pending) != 1 || !bytes.Equal(pending[0], committed[want.ExpectedPendingV3]) {
 		t.Fatalf("PendingPeerEnvelopes len=%d err=%v", len(pending), err)
 	}
-	if _, isAck, err := alice.IncomingWithAck(committed["proto_v2_apply_admit_ack.env"], bobPub); err != nil || !isAck {
-		t.Fatalf("applying golden v2 ack: isAck=%v err=%v", isAck, err)
+	if _, isAck, err := alice.IncomingWithAck(committed["proto_p2_finalize_ack.env"], bobPub); err != nil || !isAck {
+		t.Fatalf("applying golden p2 finalize ack: isAck=%v err=%v", isAck, err)
 	}
-	v2ConvAfter, err := alice.PeerConvergence(want.ProtocolV2ID)
-	if err != nil || !v2ConvAfter[bobPub.ID()].Converged {
-		t.Fatalf("v2 convergence after golden ack = %+v err=%v", v2ConvAfter, err)
+	p2ConvAfter, err := alice.PeerConvergence(want.ProtocolP2ID)
+	if err != nil || !p2ConvAfter[bobPub.ID()].Converged {
+		t.Fatalf("p2 convergence after golden ack = %+v err=%v", p2ConvAfter, err)
 	}
 
 	outbox, err := adapter.OpenOutbox(aliceProfile+".outbox", goldenStorageKey("alice"))
 	if err != nil {
 		t.Fatalf("OpenOutbox: %v", err)
 	}
-	rec, err := outbox.Get(goldenTenantAlice, "v1-alice-admit")
+	rec, err := outbox.Get(goldenTenantAlice, "p1-alice-finalize")
 	if err != nil || rec.Status != adapter.StatusResolved {
-		t.Fatalf("outbox v1-alice-admit = %+v err=%v", rec, err)
+		t.Fatalf("outbox p1-alice-finalize = %+v err=%v", rec, err)
 	}
 	due, err := alice.Due()
 	if err != nil || len(due) != 0 {
@@ -664,13 +778,13 @@ func TestSessionWireGolden(t *testing.T) {
 	if handset.ChunkMagic != "comlink-agree-chunk-v1\n" {
 		t.Fatalf("handset.ChunkMagic = %q, want %q", handset.ChunkMagic, "comlink-agree-chunk-v1\n")
 	}
-	for _, prefix := range []string{"comlink-agreement-v1\n", "comlink-agreement-v2\n", "comlink-agreement-v3\n"} {
-		if !session.IsEnvelope([]byte(prefix + "{}")) {
-			t.Errorf("session.IsEnvelope(%q) = false, want true", prefix)
-		}
+	if !session.IsEnvelope([]byte("comlink-agreement-v3\n{}")) {
+		t.Error("session.IsEnvelope(comlink-agreement-v3\\n{}) = false, want true")
 	}
-	if session.IsEnvelope([]byte("github.com/WillBeebe/comlink-agreement-v1\n{}")) {
-		t.Error("session.IsEnvelope unexpectedly accepted legacy-prefixed input")
+	for _, retired := range []string{"comlink-agreement-v1\n{}", "comlink-agreement-v2\n{}", "github.com/WillBeebe/comlink-agreement-v1\n{}"} {
+		if session.IsEnvelope([]byte(retired)) {
+			t.Errorf("session.IsEnvelope unexpectedly accepted retired/legacy prefix %q", retired)
+		}
 	}
 	if !handset.IsChunk([]byte("comlink-agree-chunk-v1\n{}")) {
 		t.Error("handset.IsChunk(comlink-agree-chunk-v1\\n{}) = false, want true")
@@ -691,24 +805,31 @@ func TestSessionWireGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// v1 open + comlink-agreement-ack/v1 ack signature domain check.
-	_, openV1, err := alice.OpenAgreement(bobPub, "pin wire", "pinned", "wire/golden", "wg-nonce-1")
+	// Retired v1/v2 prefixes must fail closed on IncomingWithAck.
+	for _, retiredPrefix := range []string{"comlink-agreement-v1\n{}", "comlink-agreement-v2\n{}"} {
+		if _, _, err := bob.IncomingWithAck([]byte(retiredPrefix), alicePub); !errors.Is(err, adapter.ErrForeign) {
+			t.Fatalf("retired wire prefix %q err = %v, want ErrForeign", retiredPrefix, err)
+		}
+	}
+
+	// Native V3 open + comlink-agreement-ack/v1 ack signature domain check.
+	_, openV3, err := alice.OpenAgreement(bobPub, "pin wire", "wg-nonce-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.HasPrefix(openV1, []byte("comlink-agreement-v1\n")) {
-		t.Fatalf("openV1 prefix = %q, want %q", openV1[:min(len(openV1), 24)], "comlink-agreement-v1\n")
+	if !bytes.HasPrefix(openV3, []byte("comlink-agreement-v3\n")) {
+		t.Fatalf("openV3 prefix = %q, want %q", openV3[:min(len(openV3), 24)], "comlink-agreement-v3\n")
 	}
-	ackV1, _, err := bob.IncomingWithAck(openV1, alicePub)
+	ackV3, _, err := bob.IncomingWithAck(openV3, alicePub)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.HasPrefix(ackV1, []byte("comlink-agreement-v1\n")) {
-		t.Fatalf("ackV1 prefix = %q, want %q", ackV1[:min(len(ackV1), 24)], "comlink-agreement-v1\n")
+	if !bytes.HasPrefix(ackV3, []byte("comlink-agreement-v3\n")) {
+		t.Fatalf("ackV3 prefix = %q, want %q", ackV3[:min(len(ackV3), 24)], "comlink-agreement-v3\n")
 	}
 	var decodedAck session.Envelope
-	if err := json.Unmarshal(ackV1[len("comlink-agreement-v1\n"):], &decodedAck); err != nil || decodedAck.Ack == nil {
-		t.Fatalf("unmarshal(ackV1) err=%v ack=%v", err, decodedAck.Ack)
+	if err := json.Unmarshal(ackV3[len("comlink-agreement-v3\n"):], &decodedAck); err != nil || decodedAck.Ack == nil {
+		t.Fatalf("unmarshal(ackV3) err=%v ack=%v", err, decodedAck.Ack)
 	}
 	if err := nex.Verify(bobPub, "comlink-agreement-ack/v1", *decodedAck.Ack, decodedAck.AckSignature); err != nil {
 		t.Fatalf("ack signature failed canonical domain comlink-agreement-ack/v1: %v", err)
@@ -717,42 +838,43 @@ func TestSessionWireGolden(t *testing.T) {
 		t.Fatal("ack signature unexpectedly verified under legacy domain")
 	}
 
-	// v2 accord envelope prefix.
-	accSpec := nex.AccordSpec{
-		Version:      nex.AccordVersion,
-		Nonce:        "wg-acc-1",
-		Purpose:      "pin v2 wire",
-		Scope:        "wire/golden",
-		PolicyHash:   nex.Hash("policy"),
-		Participants: []nex.Public{alicePub, bobPub},
-		Roles: []nex.AccordRoleGrant{
-			{ID: "r-a", Actor: alicePub.ID(), Scope: "wire/golden", Permissions: []nex.AccordPermission{nex.AccordPermitVote, nex.AccordPermitResolve}, Weight: 1, ExpiresAtHeight: 40, LimitsHash: nex.Hash("l")},
-			{ID: "r-b", Actor: bobPub.ID(), Scope: "wire/golden", Permissions: []nex.AccordPermission{nex.AccordPermitVote}, Weight: 1, ExpiresAtHeight: 40, LimitsHash: nex.Hash("l")},
+	// Native V3 PublicAccordV3 envelope prefix.
+	accSpec := nex.PublicAccordV3Spec{
+		WireGeneration:     nex.WireGenerationV3,
+		WireSchema:         nex.WireSchemaV3,
+		WireKind:           nex.WireKindAccordPublicV3,
+		AccordID:           nex.Hash("wg-acc-v3"),
+		Nonce:              "wg-acc-1",
+		Purpose:            "pin v3 accord wire",
+		Scope:              "wire/golden",
+		PolicyHash:         nex.Hash("policy"),
+		Privacy:            nex.BallotPrivacyPublic,
+		Participants:       []nex.Public{alicePub, bobPub},
+		ResolveAuthorities: []string{alicePub.ID()},
+		Voters: []nex.TwoPhaseVoter{
+			{Actor: alicePub.ID(), Weight: 1},
+			{Actor: bobPub.ID(), Weight: 1},
 		},
-		Options: []nex.AccordOption{
-			{ID: "opt-a", Title: "A", Priority: 1, Binding: nex.OptionBinding{Kind: nex.BindingDisposition, Disposition: "continue", ActionHash: nex.Hash("a"), ParametersHash: nex.Hash("pa")}},
-			{ID: "opt-b", Title: "B", Priority: 2, Binding: nex.OptionBinding{Kind: nex.BindingDisposition, Disposition: "hold", ActionHash: nex.Hash("b"), ParametersHash: nex.Hash("pb")}},
+		GenesisOptions: []nex.AccordOption{
+			{ID: "opt-a", Title: "A", Priority: 1, Binding: nex.OptionBinding{Kind: nex.BindingDisposition, Disposition: nex.DispositionContinue, ActionHash: nex.Hash("a"), ParametersHash: nex.Hash("pa")}},
+			{ID: "opt-b", Title: "B", Priority: 2, Binding: nex.OptionBinding{Kind: nex.BindingDisposition, Disposition: nex.DispositionHold, ActionHash: nex.Hash("b"), ParametersHash: nex.Hash("pb")}},
 		},
-		VoteByHeight:    30,
-		ResolveByHeight: 40,
-		Rules: nex.DecisionRules{
-			BallotMode:             nex.BallotSingleChoice,
-			BallotPrivacy:          nex.BallotPrivacyPublic,
-			MinParticipationCount:  1,
-			MinParticipationWeight: 1,
-			MinApprovalCount:       1,
-			MinApprovalWeight:      1,
-			Veto:                   nex.VetoPolicy{Mode: nex.VetoDisabled},
-			TieBreak:               nex.TieBreakDeadlock,
-		},
-		MaxEvents: 16,
+		MaxOptions:             2,
+		BallotMode:             nex.BallotSingleChoice,
+		MinParticipationCount:  1,
+		MinParticipationWeight: 1,
+		MinApprovalCount:       1,
+		MinApprovalWeight:      1,
+		TieBreak:               nex.TieBreakDeadlock,
+		VoteCloseAt:            300,
+		ResolveByAt:            400,
 	}
-	_, openV2, err := alice.OpenAccord(accSpec)
+	_, openAccV3, err := alice.OpenAccord(accSpec)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.HasPrefix(openV2, []byte("comlink-agreement-v2\n")) {
-		t.Fatalf("openV2 prefix = %q, want %q", openV2[:min(len(openV2), 24)], "comlink-agreement-v2\n")
+	if !bytes.HasPrefix(openAccV3, []byte("comlink-agreement-v3\n")) {
+		t.Fatalf("openAccV3 prefix = %q, want %q", openAccV3[:min(len(openAccV3), 24)], "comlink-agreement-v3\n")
 	}
 
 	// v3 CausalSoD prefix and canonical domain "comlink-causal-sod/v3".

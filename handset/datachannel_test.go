@@ -915,7 +915,7 @@ func TestDataChannelV2SmallMultiMiBAndMutexClearing(t *testing.T) {
 		return "", nil
 	})
 	var agreeGot []byte
-	l.callee.HandleData("comlink-agreement-v1\n", func(_ string, _ nex.Public, payload []byte) (string, error) {
+	l.callee.HandleData("comlink-agreement-v3\n", func(_ string, _ nex.Public, payload []byte) (string, error) {
 		agreeGot = bytes.Clone(payload)
 		return "", nil
 	})
@@ -934,7 +934,7 @@ func TestDataChannelV2SmallMultiMiBAndMutexClearing(t *testing.T) {
 	if _, err := l.caller.SendData(context.Background(), l.callID, multi); err != nil {
 		t.Fatal(err)
 	}
-	agree := []byte("comlink-agreement-v1\n{\"ok\":true}")
+	agree := []byte("comlink-agreement-v3\n{\"ok\":true}")
 	if _, err := l.caller.SendData(context.Background(), l.callID, agree); err != nil {
 		t.Fatal(err)
 	}

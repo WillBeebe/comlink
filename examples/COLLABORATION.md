@@ -51,16 +51,18 @@ Failed contract settlement preserves the receipt head and evidence, allowing a
 retry after the cause is resolved. This is in-memory atomicity, not crash recovery.
 All five examples use this pinned module; their application policies are unchanged.
 
-Nexum v2.4.0 keeps encrypted local storage and signed operation IDs, and adds
-`ProtocolVersionV2` (reviewed evidence manifests and explicit `incomplete`
-deadline closeouts), `GoalStore` / `GoalPlan.ReadyTasks` /
-`GoalPlan.ReadyTasksWithGates` / `CoordinationStore` (`ReadyTasks` and portable
-`TaskHandoff` proofs), durable/SQL fence coordinators in `adapter`, and
-canonical JSON receipt commitments, `Accord` / `AccordGate` conditional DAGs,
-Paillier sealed ballots, and SQL checkpoint stores (`OpenSQL*Store`) under
-`github.com/WillBeebe/nexum/v3` (plus Nexum v3.0.0 `TwoPhaseSealedAccord`, `(t,n)` threshold partial decryptions, `CausalSoD`, and `StreamingWorkReport`). These five labs keep their original local
-application flow. For durable, return/handoff, and coordination integration,
-follow the
+Nexum v3 unifies encrypted local storage (`ProtocolV3Store`, `AccordV3Store`),
+signed operation IDs, native `ProtocolVersionV3` (`ProtocolSpecV3` reviewed
+evidence manifests, `StageReport`, `GradedReview`, `TaskTerminalBindingV3`, and
+explicit `incomplete` deadline closeouts), `GoalStore` /
+`GoalPlan.ReadyTasks` / `GoalPlan.ReadyTasksWithGates` / `CoordinationStore`
+(`ReadyTasks` and portable `TaskHandoffV3` proofs), durable/SQL fence
+coordinators in `adapter`, canonical JSON receipt commitments, native V3
+`PublicAccordV3` & conditional DAGs, `TwoPhaseSealedAccord` (including `(t,n)`
+threshold partial decryptions), `CausalSoD`, `StreamingWorkReport`, and SQL
+checkpoint stores (`OpenSQL*Store`) under `github.com/WillBeebe/nexum/v3`.
+These five labs keep their original local application flow. For durable,
+return/handoff, and coordination integration, follow the
 [Nexum guide](https://github.com/WillBeebe/nexum/blob/main/docs/DURABLE_AGREEMENTS.md)
 and `go run github.com/WillBeebe/nexum/v3/examples/durable-retry@v3.2.0`,
 `.../return-handoff@v3.2.0`, `.../reconcile-handoff@v3.2.0`,

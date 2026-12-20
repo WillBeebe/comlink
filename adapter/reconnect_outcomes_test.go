@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -300,11 +301,11 @@ func TestComlinkSubprocessOutcomesProfileAndMaxCalls128(t *testing.T) {
 
 func TestAgentMaxCalls128AndDeliveryEnvelopeActions(t *testing.T) {
 	link := newFakeLink()
-	var seq int
+	var seq atomic.Int64
 	link.toolHandler = func(name string, args map[string]any) (map[string]any, error) {
-		seq++
+		n := seq.Add(1)
 		call, _ := args["call"].(string)
-		return map[string]any{"outcome": "switch_accepted", "call": call, "seq": seq}, nil
+		return map[string]any{"outcome": "switch_accepted", "call": call, "seq": int(n)}, nil
 	}
 
 	var mu sync.Mutex

@@ -540,52 +540,28 @@ func TestCrossVersionInterop(t *testing.T) {
 			t.Fatalf("head say = %q, want %q", ev.Text, "hello from prev")
 		}
 
-		// Agreement open, apply (admit both + commit), and ack across HEAD <-> prev.
-		var agOpen struct {
+		// Retired V1/V2 agreements fail closed after the V3 cutover rather than negotiating down:
+		// prev (v1.0.0) sending a retired comlink-agreement-v1 open must be rejected by HEAD
+		// without emitting a converged agreement event or persisting the agreement.
+		var prevOpen struct {
 			Agreement struct {
 				AgreementID string `json:"AgreementID"`
 			} `json:"agreement"`
 			Delivery *delivery.Envelope `json:"delivery"`
 		}
-		if err := json.Unmarshal(head.call(t, ctx, "agreement_open", map[string]any{
-			"call": dialEnv.Call, "purpose": "interop check", "outcome": "converged", "scope": "interop/v1", "nonce": "interop-1",
-		}, false), &agOpen); err != nil || agOpen.Agreement.AgreementID == "" || agOpen.Delivery.Outcome != delivery.SwitchAccepted {
-			t.Fatalf("agreement_open: %+v err=%v", agOpen, err)
+		if err := json.Unmarshal(prev.call(t, ctx, "agreement_open", map[string]any{
+			"call": dialEnv.Call, "purpose": "interop check", "outcome": "converged", "scope": "interop/v1", "nonce": "interop-retired-v1",
+		}, false), &prevOpen); err != nil || prevOpen.Agreement.AgreementID == "" {
+			t.Fatalf("prev agreement_open: %+v err=%v", prevOpen, err)
 		}
-		if ev := prev.waitEvent(t, "agreement"); ev.Text != "" {
-			t.Fatalf("prev agreement open leaked text: %q", ev.Text)
+		select {
+		case ev := <-headEvents:
+			if ev.Type == "agreement" {
+				t.Fatalf("HEAD unexpectedly admitted retired v1.0.0 agreement event: %+v", ev)
+			}
+		case <-time.After(300 * time.Millisecond):
 		}
-		pid := agOpen.Agreement.AgreementID
-
-		head.call(t, ctx, "agreement_apply", map[string]any{"call": dialEnv.Call, "protocol_id": pid, "request": "head-admit", "action": "admit"}, false)
-		prev.waitEvent(t, "agreement")
-		prev.call(t, ctx, "agreement_apply", map[string]any{"call": dialEnv.Call, "protocol_id": pid, "request": "prev-admit", "action": "admit"}, false)
-		head.waitEvent(t, "agreement")
-		head.call(t, ctx, "agreement_apply", map[string]any{"call": dialEnv.Call, "protocol_id": pid, "request": "head-commit", "action": "commit"}, false)
-		prev.waitEvent(t, "agreement")
-		prev.call(t, ctx, "agreement_apply", map[string]any{"call": dialEnv.Call, "protocol_id": pid, "request": "prev-ack", "action": "ack"}, false)
-		head.waitEvent(t, "agreement")
-
-		type agViewResp struct {
-			View struct {
-				Phase string `json:"phase"`
-				Head  string `json:"head"`
-			} `json:"view"`
-			PeerConvergence map[string]session.PeerSyncSummary `json:"peer_convergence"`
-		}
-		var hv, pv agViewResp
-		if err := json.Unmarshal(head.call(t, ctx, "agreement_view", map[string]any{"protocol_id": pid}, false), &hv); err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(prev.call(t, ctx, "agreement_view", map[string]any{"protocol_id": pid}, false), &pv); err != nil {
-			t.Fatal(err)
-		}
-		if hv.View.Phase != "working" || pv.View.Phase != "working" || hv.View.Head != pv.View.Head {
-			t.Fatalf("agreement views diverged: head=%+v prev=%+v", hv.View, pv.View)
-		}
-		if conv := hv.PeerConvergence[prevPub.ID()]; !conv.Converged || conv.PendingSteps != 0 {
-			t.Fatalf("head did not record prev ack convergence: %+v", conv)
-		}
+		head.call(t, ctx, "agreement_view", map[string]any{"protocol_id": prevOpen.Agreement.AgreementID}, true)
 
 		// >60 KiB chunked envelope in both directions via streaming_report_verify.
 		makeBigReport := func(taskID string, signer circuit.Identity, pub circuit.Public, fill byte) (nex.StreamingWorkReport, string) {
@@ -604,7 +580,7 @@ func TestCrossVersionInterop(t *testing.T) {
 			return *rep, root
 		}
 
-		headRep, headRoot := makeBigReport("interop-chunk-head-to-prev", headID, headPub, 0x5a)
+		headRep, _ := makeBigReport("interop-chunk-head-to-prev", headID, headPub, 0x5a)
 		beforeAgree := srv.agreePackets.Load()
 		head.call(t, ctx, "streaming_report_verify", map[string]any{
 			"call": dialEnv.Call, "worker_pub": headPub, "report": headRep,
@@ -640,19 +616,15 @@ func TestCrossVersionInterop(t *testing.T) {
 		head.call(t, ctx, "reject", map[string]any{"call": revDial.Call}, false)
 		prev.waitEvent(t, "reject")
 
-		// Close both sessions and verify both on-disk stores durably persisted the chunked reports.
+		// Close both sessions, confirm HEAD durably persisted prev's chunked report,
+		// and confirm V3 session.Open fails closed on pre-cutover v1.0.0 stores missing the V3 marker.
 		_ = prev.client.Close()
 		_ = headCS.Close()
 		headCancel()
 		<-headDone
 
-		prevSess, err := session.Open(prevProfile, prevID, prevReg.Number)
-		if err != nil {
-			t.Fatalf("open prev agreement store: %v", err)
-		}
-		gotOnPrev, err := prevSess.GetStreamingReport("interop-chunk-head-to-prev")
-		if err != nil || gotOnPrev.SealedRootDigest != headRoot {
-			t.Fatalf("prev stored chunked report mismatch: root=%q want=%q err=%v", gotOnPrev.SealedRootDigest, headRoot, err)
+		if _, err := session.Open(prevProfile, prevID, prevReg.Number); err == nil {
+			t.Fatal("V3 session.Open unexpectedly opened pre-cutover v1.0.0 store without V3 profile marker")
 		}
 		headSess, err := session.Open(headProfile, headID, headReg.Number)
 		if err != nil {

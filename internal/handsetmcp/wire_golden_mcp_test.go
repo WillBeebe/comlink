@@ -256,7 +256,7 @@ func TestWireGoldenPacketAndEventTypes(t *testing.T) {
 	callTool(a, "say", map[string]any{"call": d1.Call, "text": "hello"}, false)
 	waitEv(b, "say")
 	callTool(a, "agreement_open", map[string]any{
-		"call": d1.Call, "purpose": "p", "outcome": "o", "scope": "s", "nonce": "wg-pkt-1",
+		"call": d1.Call, "purpose": "p", "nonce": "wg-pkt-1",
 	}, false)
 	waitEv(b, "agreement")
 	callTool(a, "hangup", map[string]any{"call": d1.Call}, false)

@@ -1,7 +1,7 @@
 // Command comlink-bank hosts a multi-endpoint bank of isolated Comlink MCP handsets
 // connected over HTTP /mcp to a real Go exchange.Gateway and Elixir/OTP comlink_switch.
 // Used by multi-agent collaboration experiments so 50, 100, and 1,000 distinct handset
-// identities operate real encrypted circuits and endpoint ProtocolStores without
+// identities operate real encrypted circuits and endpoint ProtocolV3Stores without
 // spawning 1,000 separate OS processes. Zero speech is persisted to disk.
 package main
 
