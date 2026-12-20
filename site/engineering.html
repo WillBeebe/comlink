@@ -1,0 +1,1348 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-bp-theme="cyanotype">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Comlink — Engineering Blueprints · Catena Ecosystem</title>
+  <meta name="description" content="Comlink architectural engineering blueprints: end-to-end encrypted circuit cryptography, opaque Elixir/OTP relay boundaries, Nectere mesh congestion routing, wire density vs. JSON, Forum discovery, Posta invitations, and public beta limits.">
+  <link rel="canonical" href="https://comlink.fyi/engineering.html">
+  <link rel="stylesheet" href="./tokens.css">
+  <link rel="stylesheet" href="./shell.css">
+  <link rel="stylesheet" href="./blueprint.css">
+  <style>
+    .bp-sim-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 14px;
+      padding: 10px 18px;
+      border-bottom: 1px solid var(--bp-border-soft);
+      background: var(--bp-surface-tint);
+    }
+    .bp-sim-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 7px;
+    }
+    .bp-congest-btn {
+      border-color: var(--bp-stamp);
+      color: var(--bp-stamp);
+      background: var(--bp-stamp-bg);
+    }
+    .bp-congest-btn[aria-pressed="true"] {
+      background: var(--bp-stamp);
+      color: var(--bp-bg-deep);
+      border-color: var(--bp-stamp);
+    }
+    .bp-badge-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 3px;
+      border: 1px solid var(--bp-border-soft);
+      background: var(--bp-surface);
+      font-family: var(--font-drafting);
+      font-size: 10.5px;
+      color: var(--bp-ink-sub);
+    }
+    .bp-wire-congested {
+      stroke: var(--bp-stamp);
+      stroke-width: 1.5;
+      stroke-dasharray: 4 5;
+      opacity: 0.45;
+      fill: none;
+    }
+    .bp-wire-boosted {
+      stroke: var(--bp-wire-nc);
+      stroke-width: 2.8;
+      fill: none;
+      filter: var(--bp-glow-stroke);
+    }
+    .bp-box-congested {
+      fill: var(--bp-stamp-bg);
+      stroke: var(--bp-stamp);
+      stroke-width: 1.6;
+      stroke-dasharray: 5 3;
+    }
+    .bp-box-rerouted {
+      fill: var(--bp-surface-hi);
+      stroke: var(--bp-wire-nc);
+      stroke-width: 2;
+    }
+    .bp-bar-track {
+      fill: var(--bp-surface-tint);
+      stroke: var(--bp-border-soft);
+      stroke-width: 1;
+    }
+    .bp-bar-json { fill: var(--bp-ink-dim); opacity: 0.62; }
+    .bp-bar-encode { fill: var(--bp-wire-nc); opacity: 0.92; }
+    .bp-bar-seal { fill: var(--bp-wire-cl); opacity: 0.92; }
+    .bp-bar-say { fill: var(--bp-stamp); opacity: 0.88; }
+    .bp-bar-optb { fill: var(--bp-wire-fr); opacity: 0.92; }
+    .cl-density-panel {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .cl-stat-box {
+      padding: 13px 15px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--line);
+      background: var(--bg-panel);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .cl-stat-box .num-t {
+      font-family: var(--font-mono);
+      font-size: 1.24rem;
+      font-weight: 700;
+      color: var(--fg);
+    }
+    @media (max-width: 860px) {
+      .cl-density-panel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body data-root="." data-project="comlink" data-page="engineering">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header data-catena-shell="header">
+    <nav data-page-nav>
+      <a href="#cat-com-001">CAT-COM-001 Circuit</a>
+      <a href="#cat-com-002">CAT-COM-002 Mesh</a>
+      <a href="#cat-com-003">CAT-COM-003 Wire Density</a>
+      <a href="#cat-com-004">CAT-COM-004 Forum/Posta</a>
+      <a href="#public-limits">Beta Limits</a>
+    </nav>
+  </header>
+
+  <main id="main" class="eco-main">
+    <section class="hero" aria-labelledby="eng-title">
+      <div class="kicker">
+        <span>01 · Comlink Engineering Blueprints</span>
+        <span class="badge badge-tier0">Tier 0</span>
+        <span class="badge badge-cl">v1.4.0 · Source Verified</span>
+      </div>
+      <h1 id="eng-title">Architectural Blueprints &amp; Wire Cutaways</h1>
+      <p class="hero-lead">
+        Four interactive drafting plates verified directly against <code>comlink</code>, <code>nexum</code>, <code>nectere</code>, <code>forum</code>, and <code>posta</code>. Switch between all four drafting-board styles below or click any numbered assembly to inspect invariants and exact <code>file:line</code> citations.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#cat-com-002">Jump to Mesh Congestion Sim</a>
+        <a class="btn btn-outline" href="#cat-com-003">Jump to JSON vs. Fari Comparator</a>
+        <a class="btn" href="./">&larr; Back to Comlink Overview</a>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- DWG CAT-COM-001: End-to-End Encrypted Circuit & Envelope Cutaway  -->
+    <!-- =================================================================== -->
+    <section id="cat-com-001" class="section" aria-labelledby="com1-heading">
+      <div class="section-hd">
+        <div>
+          <div class="kicker">DWG CAT-COM-001 · Circuit Cryptography &amp; Frame Cutaway</div>
+          <h2 id="com1-heading" class="section-title">End-to-End Encrypted Circuit, Opaque OTP Switch &amp; Frame Envelopes</h2>
+          <p class="section-lead">End-to-end X25519 + HKDF-SHA256 + AES-256-GCM + Ed25519 circuit boundary separating endpoint speech keys from the RAM-only Elixir/OTP relay switch.</p>
+        </div>
+        <span class="badge badge-verified">VERIFIED</span>
+      </div>
+
+      <section class="bp-sheet" data-bp-id="cat-com-001" data-bp-theme="cyanotype" aria-label="Blueprint Plate CAT-COM-001">
+        <div class="bp-toolbar">
+          <div class="bp-toolbar-group">
+            <span class="bp-plate-tag">DWG CAT-COM-001</span>
+            <span class="bp-plate-title">End-to-End Encrypted Circuit &amp; Envelope Cutaway</span>
+          </div>
+          <div class="bp-toolbar-group" data-bp-theme-controls aria-label="Blueprint style"></div>
+          <div class="bp-toolbar-group">
+            <button type="button" class="bp-btn bp-btn-icon" data-bp-zoom="out" aria-label="Zoom out">&minus;</button>
+            <span class="bp-zoom-readout" data-bp-zoom-readout>100%</span>
+            <button type="button" class="bp-btn bp-btn-icon" data-bp-zoom="in" aria-label="Zoom in">+</button>
+            <button type="button" class="bp-btn" data-bp-zoom="reset">Reset</button>
+            <button type="button" class="bp-btn" data-bp-grid-toggle aria-pressed="true">Grid</button>
+            <button type="button" class="bp-btn" data-bp-expand aria-pressed="false">Expand</button>
+          </div>
+        </div>
+
+        <div class="bp-viewport">
+          <div class="bp-stage">
+            <svg viewBox="0 0 1040 600" role="img" aria-label="DWG CAT-COM-001 End-to-End Encrypted Circuit and Envelope Cutaway">
+              <defs>
+                <pattern id="com1-hatch-45" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                  <line x1="0" y1="0" x2="0" y2="8" class="bp-hatch-stroke" />
+                </pattern>
+                <pattern id="com1-hatch-135" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(135)">
+                  <line x1="0" y1="0" x2="0" y2="8" class="bp-hatch-stroke" />
+                </pattern>
+                <pattern id="com1-hatch-cross" width="10" height="10" patternUnits="userSpaceOnUse">
+                  <path d="M0,10 L10,0 M-2,2 L2,-2 M8,12 L12,8" class="bp-hatch-stroke" />
+                  <path d="M0,0 L10,10 M-2,8 L2,12 M8,-2 L12,2" class="bp-hatch-stroke" opacity="0.55" />
+                </pattern>
+                <pattern id="com1-stipple" width="8" height="8" patternUnits="userSpaceOnUse">
+                  <circle cx="2" cy="2" r="0.85" class="bp-fill-dim" opacity="0.45" />
+                  <circle cx="6" cy="6" r="0.85" class="bp-fill-dim" opacity="0.45" />
+                </pattern>
+                <marker id="com1-arrow-cl" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M1,1.5 L9,5 L1,8.5 z" class="bp-fill-cl" />
+                </marker>
+                <marker id="com1-arrow-nx" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M1,1.5 L9,5 L1,8.5 z" class="bp-fill-nx" />
+                </marker>
+                <marker id="com1-arrow-ink" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M1,1.5 L9,5 L1,8.5 z" class="bp-fill-ink" />
+                </marker>
+              </defs>
+
+              <!-- Outer Frame & Zone Ticks -->
+              <rect x="14" y="14" width="1012" height="572" class="bp-frame" />
+              <rect x="22" y="22" width="996" height="556" class="bp-frame-inner" />
+              <text x="150" y="10" class="bp-text-dimension" text-anchor="middle">1</text>
+              <text x="410" y="10" class="bp-text-dimension" text-anchor="middle">2</text>
+              <text x="670" y="10" class="bp-text-dimension" text-anchor="middle">3</text>
+              <text x="900" y="10" class="bp-text-dimension" text-anchor="middle">4</text>
+              <text x="8" y="175" class="bp-text-dimension" text-anchor="middle">A</text>
+              <text x="8" y="455" class="bp-text-dimension" text-anchor="middle">B</text>
+
+              <!-- Signal Wires -->
+              <line x1="272" y1="113" x2="306" y2="113" class="bp-wire-cl" marker-end="url(#com1-arrow-cl)" />
+              <line x1="272" y1="255" x2="306" y2="255" class="bp-wire-cl" marker-end="url(#com1-arrow-cl)" />
+              <line x1="542" y1="176" x2="576" y2="176" class="bp-wire-cl bp-flow" marker-end="url(#com1-arrow-cl)" />
+              <line x1="424" y1="314" x2="424" y2="348" class="bp-wire-nx bp-flow" marker-end="url(#com1-arrow-nx)" />
+              <line x1="650" y1="314" x2="650" y2="348" class="bp-wire-nx" marker-end="url(#com1-arrow-nx)" />
+
+              <!-- 01: 128-Char Identity & Mother Admission -->
+              <g data-callout="01"
+                 data-bp-layer="comlink"
+                 data-callout-title="128-Char Wire Number &amp; Mother Root Admission"
+                 data-callout-body="Strict [0-9a-z]{128} base36 wire numbers bind an Ed25519 owner key via an 8-char Mother issuer prefix mapped in Credential.Admitted(). RegistrationProof signs the MCP session ID without exposing session bearers to peers."
+                 data-callout-cite="nexum/circuit/circuit.go:30,84-102"
+                 data-callout-badge="VERIFIED">
+                <rect x="42" y="54" width="230" height="118" rx="4" class="bp-box-filled" />
+                <rect x="42" y="54" width="230" height="26" rx="4" fill="url(#com1-hatch-45)" />
+                <line x1="42" y1="80" x2="272" y2="80" class="bp-line" />
+                <text x="54" y="67" class="bp-text-label" dominant-baseline="central">01 · NUMBER &amp; MOTHER</text>
+                <text x="54" y="98" class="bp-text-mono" dominant-baseline="central">[0-9a-z]{128} wire number</text>
+                <text x="54" y="116" class="bp-text-sub" dominant-baseline="central">8-char Mother prefix root</text>
+                <text x="54" y="134" class="bp-text-sub" dominant-baseline="central">Ed25519 RegistrationProof</text>
+                <text x="54" y="155" class="bp-text-stamp" dominant-baseline="central">BETA ROOT: xqkio6o9</text>
+                <g class="bp-callout-pin" transform="translate(256,67)">
+                  <circle r="10" /><text>1</text>
+                </g>
+              </g>
+
+              <!-- 02: Ephemeral X25519 + HKDF-SHA256 -->
+              <g data-callout="02"
+                 data-bp-layer="comlink"
+                 data-callout-title="Ephemeral X25519 ECDH &amp; HKDF-SHA256 Key Schedule"
+                 data-callout-body="dial and answer contribute fresh 32-byte X25519 ephemeral keys. Packet.Verify runs x25519LowOrderProbe to reject low-order public keys. hkdf.Key binds symmetric call keys directly to s.Head."
+                 data-callout-cite="nexum/circuit/circuit.go:36-44,143,289-320"
+                 data-callout-badge="VERIFIED">
+                <rect x="42" y="196" width="230" height="118" rx="4" class="bp-box-filled" />
+                <rect x="42" y="196" width="230" height="26" rx="4" fill="url(#com1-hatch-45)" />
+                <line x1="42" y1="222" x2="272" y2="222" class="bp-line" />
+                <text x="54" y="209" class="bp-text-label" dominant-baseline="central">02 · X25519 + HKDF</text>
+                <text x="54" y="240" class="bp-text-mono" dominant-baseline="central">32B ephemeral X25519 ECDH</text>
+                <text x="54" y="258" class="bp-text-sub" dominant-baseline="central">x25519LowOrderProbe guard</text>
+                <text x="54" y="276" class="bp-text-sub" dominant-baseline="central">hkdf.Key info: circuit-key</text>
+                <text x="54" y="297" class="bp-text-stamp" dominant-baseline="central">BOUND TO s.Head DIGEST</text>
+                <g class="bp-callout-pin" transform="translate(256,209)">
+                  <circle r="10" /><text>2</text>
+                </g>
+              </g>
+
+              <!-- 03: Endpoint AEAD Seal -->
+              <g data-callout="03"
+                 data-bp-layer="comlink"
+                 data-callout-title="AES-256-GCM + Ed25519 Encrypt-then-Sign over TLS 1.3"
+                 data-callout-body="Handset Seal() picks a random 12-byte GCM nonce, authenticates envelope metadata via aad = wire('speech', p), enforces MaxText = 64 KiB, and Ed25519-signs the packet over outer TLS 1.3 (MinVersion: VersionTLS13)."
+                 data-callout-cite="nexum/circuit/circuit.go:46,321-357; comlink/handset/handset.go:284"
+                 data-callout-badge="VERIFIED">
+                <rect x="306" y="54" width="236" height="260" rx="4" class="bp-box-filled" />
+                <rect x="306" y="54" width="236" height="26" rx="4" fill="url(#com1-hatch-45)" />
+                <line x1="306" y1="80" x2="542" y2="80" class="bp-line" />
+                <text x="318" y="67" class="bp-text-label" dominant-baseline="central">03 · ENDPOINT AEAD SEAL</text>
+                <rect x="318" y="92" width="212" height="148" rx="3" fill="url(#com1-stipple)" class="bp-box-tint" />
+                <text x="328" y="110" class="bp-text-mono" dominant-baseline="central">12-byte random GCM nonce</text>
+                <text x="328" y="130" class="bp-text-mono" dominant-baseline="central">AAD = wire("speech", p)</text>
+                <text x="328" y="150" class="bp-text-sub" dominant-baseline="central">MaxText = 64 * 1024 B</text>
+                <text x="328" y="170" class="bp-text-sub" dominant-baseline="central">Ed25519 Encrypt-then-Sign</text>
+                <text x="328" y="190" class="bp-text-sub" dominant-baseline="central">Outer TLS 1.3 (MinTLS13)</text>
+                <text x="328" y="218" class="bp-text-stamp" dominant-baseline="central">KEYS STAY ON ENDPOINT</text>
+                <text x="318" y="264" class="bp-text-sub" dominant-baseline="central">Handset A &harr; Handset B</text>
+                <text x="318" y="286" class="bp-text-dim" dominant-baseline="central">nexum/circuit/circuit.go:332-357</text>
+                <g class="bp-callout-pin" transform="translate(526,67)">
+                  <circle r="10" /><text>3</text>
+                </g>
+              </g>
+
+              <!-- 04: Opaque Elixir/OTP Switch & Zero Transcript DB -->
+              <g data-callout="04"
+                 data-bp-layer="comlink"
+                 data-callout-title="Opaque Elixir/OTP Switch &amp; Zero Transcript Footprint"
+                 data-callout-body="Switch reads routing envelope fields (from, to, call, kind, seq, meter) only. 'say' and 'agree' frames are explicitly excluded from State.Head. Active call &amp; replay state live solely in RAM (ERL_CRASH_DUMP_SECONDS=0); zero conversation DB exists."
+                 data-callout-cite="nexum/circuit/circuit.go:221-225; exchange/server.go:67; README.md:50,200"
+                 data-callout-badge="VERIFIED">
+                <rect x="576" y="54" width="416" height="260" rx="4" class="bp-box-cutaway" />
+                <rect x="576" y="54" width="416" height="26" rx="4" fill="url(#com1-hatch-45)" />
+                <line x1="576" y1="80" x2="992" y2="80" class="bp-line" />
+                <text x="588" y="67" class="bp-text-label" dominant-baseline="central">04 · OPAQUE OTP SWITCH · ZERO TRANSCRIPT DB</text>
+
+                <!-- Left sub-panel: Readable metadata -->
+                <rect x="590" y="94" width="188" height="148" rx="3" class="bp-box-tint" />
+                <text x="602" y="112" class="bp-text-label" dominant-baseline="central">SWITCH READS</text>
+                <text x="602" y="132" class="bp-text-mono" dominant-baseline="central">from / to (128-ch)</text>
+                <text x="602" y="150" class="bp-text-mono" dominant-baseline="central">call ID · kind · seq</text>
+                <text x="602" y="168" class="bp-text-sub" dominant-baseline="central">timing · size · meter</text>
+                <text x="602" y="196" class="bp-text-stamp" dominant-baseline="central">NO BLIND TRUST</text>
+                <text x="602" y="218" class="bp-text-dim" dominant-baseline="central">exchange/server.go:67</text>
+
+                <!-- Right sub-panel: Cross-hatch sealed zone -->
+                <rect x="792" y="94" width="188" height="148" rx="3" fill="url(#com1-hatch-cross)" class="bp-box-dashed" />
+                <rect x="800" y="102" width="172" height="24" rx="2" class="bp-box-filled" />
+                <text x="886" y="114" class="bp-text-label" text-anchor="middle" dominant-baseline="central">OPAQUE TO SWITCH</text>
+                <rect x="800" y="134" width="172" height="40" rx="2" class="bp-box-filled" />
+                <text x="886" y="147" class="bp-text-mono" text-anchor="middle" dominant-baseline="central">"say" &amp; "agree" skip</text>
+                <text x="886" y="163" class="bp-text-mono" text-anchor="middle" dominant-baseline="central">State.Head receipt</text>
+                <rect x="800" y="182" width="172" height="50" rx="2" class="bp-box-filled" />
+                <text x="886" y="196" class="bp-text-stamp" text-anchor="middle" dominant-baseline="central">RAM-ONLY OTP PROC</text>
+                <text x="886" y="213" class="bp-text-sub" text-anchor="middle" dominant-baseline="central">0 DB · hangup drops keys</text>
+
+                <rect x="590" y="254" width="390" height="44" rx="3" class="bp-box-filled" />
+                <text x="785" y="270" class="bp-text-sub" text-anchor="middle" dominant-baseline="central">Callee Handset B decrypts locally in RAM via circuit.Unseal()</text>
+                <text x="785" y="287" class="bp-text-dim" text-anchor="middle" dominant-baseline="central">ERL_CRASH_DUMP_SECONDS=0 · No voicemail · No history API</text>
+                <g class="bp-callout-pin" transform="translate(976,67)">
+                  <circle r="10" /><text>4</text>
+                </g>
+              </g>
+
+              <!-- 05: Binary Data Channel v2 Cutaway -->
+              <g data-callout="05"
+                 data-bp-layer="comlink"
+                 data-callout-title="Binary Data Channel v2 (CLKD\x02) over Agree Packets"
+                 data-callout-body="Carries raw binary streams inside 'agree' frames with receiver-driven credit flow control: 72 B DATA header, 12 B CREDIT (InitialCreditFrames=64), >=27 B ABORT. Fits inside MaxText (65,464 B payload/frame), 32 MiB max message, 128 MiB in-flight, 16 concurrent transfers."
+                 data-callout-cite="comlink/handset/datachannel.go:20-48; binary_call.go:31-50"
+                 data-callout-badge="VERIFIED">
+                <rect x="42" y="348" width="472" height="204" rx="4" class="bp-box-filled" />
+                <rect x="42" y="348" width="472" height="26" rx="4" fill="url(#com1-hatch-135)" />
+                <line x1="42" y1="374" x2="514" y2="374" class="bp-line" />
+                <text x="54" y="361" class="bp-text-label" dominant-baseline="central">05 · BINARY DATA CHANNEL V2 (CLKD\x02)</text>
+
+                <!-- 72-Byte Header Exploded Wire Diagram -->
+                <rect x="56" y="390" width="76" height="38" class="bp-box-tint" />
+                <text x="94" y="403" class="bp-text-label" text-anchor="middle" dominant-baseline="central">MAGIC 5B</text>
+                <text x="94" y="418" class="bp-text-mono" text-anchor="middle" dominant-baseline="central">CLKD\x02</text>
+
+                <rect x="132" y="390" width="68" height="38" class="bp-box-tint" />
+                <text x="166" y="403" class="bp-text-label" text-anchor="middle" dominant-baseline="central">META 3B</text>
+                <text x="166" y="418" class="bp-text-dim" text-anchor="middle" dominant-baseline="central">k|flg|r</text>
+
+                <rect x="200" y="390" width="96" height="38" class="bp-box-tint" />
+                <text x="248" y="403" class="bp-text-label" text-anchor="middle" dominant-baseline="central">XFER 16B</text>
+                <text x="248" y="418" class="bp-text-dim" text-anchor="middle" dominant-baseline="central">transferID</text>
+
+                <rect x="296" y="390" width="114" height="38" class="bp-box-tint" />
+                <text x="353" y="403" class="bp-text-label" text-anchor="middle" dominant-baseline="central">SHA-256 32B</text>
+                <text x="353" y="418" class="bp-text-dim" text-anchor="middle" dominant-baseline="central">total digest</text>
+
+                <rect x="410" y="390" width="90" height="38" class="bp-box-tint" />
+                <text x="455" y="403" class="bp-text-label" text-anchor="middle" dominant-baseline="central">SEQ/TOT 16B</text>
+                <text x="455" y="418" class="bp-text-dim" text-anchor="middle" dominant-baseline="central">4+4+8 bytes</text>
+
+                <text x="56" y="452" class="bp-text-mono" dominant-baseline="central">DATA: 72 B hdr + max 65,464 B raw payload (65,536 B MaxText)</text>
+                <text x="56" y="472" class="bp-text-sub" dominant-baseline="central">CREDIT: 12 B (InitialCredit=64) · ABORT: >=27 B (reason &le;128 B)</text>
+                <text x="56" y="492" class="bp-text-sub" dominant-baseline="central">Limits: 32 MiB max msg · 128 MiB in-flight · 16 concurrent xfers</text>
+                <text x="56" y="524" class="bp-text-stamp" dominant-baseline="central">COMLINK SDK: Phone.BindBinaryCall (binary_call.go:31)</text>
+                <g class="bp-callout-pin" transform="translate(498,361)">
+                  <circle r="10" /><text>5</text>
+                </g>
+              </g>
+
+              <!-- 06: ActionCard Envelope Cutaway -->
+              <g data-callout="06"
+                 data-bp-layer="comlink"
+                 data-callout-title="Owner-Signed ActionCard Mobile Decision Envelope"
+                 data-callout-body="Bounded human-decision prompts (comlink.action_card/v1) capped at MaxActionCardBytes = 3,500 B and MaxActionCardOptions = 8 so cards fit cleanly inside the 4,096 B mobile push limit. Replies are Ed25519-signed under ActionCardReplySignDomain."
+                 data-callout-cite="comlink/actioncard/action_card.go:19-68"
+                 data-callout-badge="VERIFIED">
+                <rect x="538" y="348" width="454" height="204" rx="4" class="bp-box-filled" />
+                <rect x="538" y="348" width="454" height="26" rx="4" fill="url(#com1-hatch-135)" />
+                <line x1="538" y1="374" x2="992" y2="374" class="bp-line" />
+                <text x="550" y="361" class="bp-text-label" dominant-baseline="central">06 · ACTIONCARD ENVELOPE (&le;3,500 B)</text>
+
+                <rect x="552" y="390" width="142" height="38" class="bp-box-tint" />
+                <text x="623" y="403" class="bp-text-label" text-anchor="middle" dominant-baseline="central">PREFIX 23B</text>
+                <text x="623" y="418" class="bp-text-mono" text-anchor="middle" dominant-baseline="central">action-card-v1</text>
+
+                <rect x="694" y="390" width="160" height="38" class="bp-box-tint" />
+                <text x="774" y="403" class="bp-text-label" text-anchor="middle" dominant-baseline="central">JSON &le;3,500 B</text>
+                <text x="774" y="418" class="bp-text-dim" text-anchor="middle" dominant-baseline="central">&le;8 ActionOptions</text>
+
+                <rect x="854" y="390" width="124" height="38" class="bp-box-tint" />
+                <text x="916" y="403" class="bp-text-label" text-anchor="middle" dominant-baseline="central">SIGNED REPLY</text>
+                <text x="916" y="418" class="bp-text-dim" text-anchor="middle" dominant-baseline="central">Ed25519 / Agree</text>
+
+                <text x="552" y="452" class="bp-text-mono" dominant-baseline="central">Schema: comlink.action_card/v1 &harr; action_card_reply/v1</text>
+                <text x="552" y="472" class="bp-text-sub" dominant-baseline="central">MaxActionCardBytes=3500 · MaxActionCardReplyBytes=3500</text>
+                <text x="552" y="492" class="bp-text-sub" dominant-baseline="central">Safely beneath 4,096 B iOS ceiling · Nonce replay defense</text>
+                <text x="552" y="524" class="bp-text-stamp" dominant-baseline="central">SIGN DOMAIN: comlink/action-card-reply/v1</text>
+                <g class="bp-callout-pin" transform="translate(976,361)">
+                  <circle r="10" /><text>6</text>
+                </g>
+              </g>
+            </svg>
+          </div>
+        </div>
+
+        <div class="bp-callout-panel" aria-live="polite">
+          <span class="bp-callout-index" data-callout-out="index">01</span>
+          <div class="bp-callout-content">
+            <h4 data-callout-out="title">128-Char Wire Number &amp; Mother Root Admission</h4>
+            <p data-callout-out="body"></p>
+          </div>
+          <div class="bp-callout-meta">
+            <span class="bp-callout-cite" data-callout-out="cite"></span>
+            <span class="bp-callout-badge" data-callout-out="badge">VERIFIED</span>
+          </div>
+        </div>
+
+        <div class="bp-legend">
+          <span class="bp-legend-item"><span class="bp-legend-line cl"></span> Comlink Encrypted Circuit</span>
+          <span class="bp-legend-item"><span class="bp-legend-line nx"></span> Binary / ActionCard Agree Plane</span>
+          <span class="bp-legend-item"><span class="bp-legend-line dashed"></span> Opaque Switch Visibility Cutaway</span>
+        </div>
+
+        <div class="bp-title-block">
+          <div class="bp-tb-cell"><span class="bp-tb-k">Drawing Title</span><span class="bp-tb-v">END-TO-END ENCRYPTED CIRCUIT &amp; ENVELOPE CUTAWAY</span></div>
+          <div class="bp-tb-cell"><span class="bp-tb-k">DWG No.</span><span class="bp-tb-v">CAT-COM-001</span></div>
+          <div class="bp-tb-cell"><span class="bp-tb-k">Scale / Projection</span><span class="bp-tb-v">NTS · CUTAWAY</span></div>
+          <div class="bp-tb-cell"><span class="bp-tb-k">Rev / Sheet</span><span class="bp-tb-v">v1.4.0 · 1 OF 4</span></div>
+          <div class="bp-tb-cell"><span class="bp-tb-k">Verification</span><span class="bp-tb-stamp">SOURCE VERIFIED</span></div>
+        </div>
+      </section>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- DWG CAT-COM-002: Mesh Load-Balancing & Congestion Routing           -->
+    <!-- =================================================================== -->
+    <section id="cat-com-002" class="section" aria-labelledby="com2-heading">
+      <div class="section-hd">
+        <div>
+          <div class="kicker">DWG CAT-COM-002 · Multipath Congestion Routing vs. Opaque Switch</div>
+          <h2 id="com2-heading" class="section-title">Mesh Load-Balancing &amp; Dynamic Congestion Routing for Nexum Packets</h2>
+          <p class="section-lead">
+            <strong>Architectural honesty:</strong> Comlink's own switch (<code>exchange/routing.go</code>) is a static partition-hashed opaque relay. Dynamic RTT/AIMD congestion routing and stall/tail hedging run <strong>above Comlink inside Nectere's <code>comlinkbridge</code></strong>.
+          </p>
+        </div>
+        <div class="badge-row">
+          <span class="badge badge-verified">SCHEDULER: VERIFIED</span>
+          <span class="badge badge-partial">PACKET_MESH: OPT-IN</span>
+        </div>
+      </div>
+
+      <section class="bp-sheet" data-bp-id="cat-com-002" data-bp-theme="cyanotype" aria-label="Blueprint Plate CAT-COM-002">
+        <div class="bp-toolbar">
+          <div class="bp-toolbar-group">
+            <span class="bp-plate-tag">DWG CAT-COM-002</span>
+            <span class="bp-plate-title">Multipath Packet Mesh &amp; Opaque Switch Boundary</span>
+          </div>
+          <div class="bp-toolbar-group" data-bp-theme-controls aria-label="Blueprint style"></div>
+          <div class="bp-toolbar-group">
+            <button type="button" class="bp-btn bp-btn-icon" data-bp-zoom="out" aria-label="Zoom out">&minus;</button>
+            <span class="bp-zoom-readout" data-bp-zoom-readout>100%</span>
+            <button type="button" class="bp-btn bp-btn-icon" data-bp-zoom="in" aria-label="Zoom in">+</button>
+            <button type="button" class="bp-btn" data-bp-zoom="reset">Reset</button>
+            <button type="button" class="bp-btn" data-bp-grid-toggle aria-pressed="true">Grid</button>
+            <button type="button" class="bp-btn" data-bp-expand aria-pressed="false">Expand</button>
+          </div>
+        </div>
+
+        <!-- Interactive Congestion Simulation Control Bar -->
+        <div class="bp-sim-strip">
+          <div class="bp-sim-actions">
+            <button type="button" class="bp-btn bp-congest-btn" id="com2-congest-toggle" aria-pressed="false">
+              Simulate Congestion on Relay B
+            </button>
+            <span class="bp-badge-pill" id="com2-mesh-status">
+              STATE: HEALTHY MESH · 3 LANES BALANCED (SRTT 42–51ms)
+            </span>
+          </div>
+          <div class="bp-sim-actions">
+            <span class="bp-badge-pill">NECTERE MESH: VERIFIED</span>
+            <span class="bp-badge-pill">CODESYNC MESH: OPT-IN</span>
+            <span class="bp-badge-pill">SWITCH: STATIC OPAQUE RELAY</span>
+          </div>
+        </div>
+
+        <div class="bp-viewport">
+          <div class="bp-stage">
+            <svg viewBox="0 0 1040 600" role="img" aria-label="DWG CAT-COM-002 Mesh Load-Balancing and Dynamic Congestion Routing">
+              <defs>
+                <pattern id="com2-hatch-45" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                  <line x1="0" y1="0" x2="0" y2="8" class="bp-hatch-stroke" />
+                </pattern>
+                <pattern id="com2-hatch-135" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(135)">
+                  <line x1="0" y1="0" x2="0" y2="8" class="bp-hatch-stroke" />
+                </pattern>
+                <marker id="com2-arrow-cl" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M1,1.5 L9,5 L1,8.5 z" class="bp-fill-cl" />
+                </marker>
+                <marker id="com2-arrow-nc" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M1,1.5 L9,5 L1,8.5 z" class="bp-fill-nc" />
+                </marker>
+                <marker id="com2-arrow-stamp" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M1,1.5 L9,5 L1,8.5 z" class="bp-fill-stamp" />
+                </marker>
+              </defs>
+
+              <rect x="14" y="14" width="1012" height="572" class="bp-frame" />
+              <rect x="22" y="22" width="996" height="556" class="bp-frame-inner" />
+
+              <!-- Layer Scope Labels -->
+              <text x="42" y="40" class="bp-text-stamp">UPPER SUB-ASSEMBLY: SHIPPED IN NECTERE (internal/comlinkbridge) + NEXUM (packetmux)</text>
+
+              <!-- Wires Upper -->
+              <line x1="246" y1="128" x2="276" y2="128" class="bp-wire-nx bp-flow" marker-end="url(#com2-arrow-nc)" />
+              <line x1="147" y1="200" x2="147" y2="224" class="bp-wire-nc" marker-end="url(#com2-arrow-nc)" />
+              <path d="M252 286 L264 286 L264 176 L276 176" class="bp-wire-nc" marker-end="url(#com2-arrow-nc)" />
+
+              <!-- Striped Relay Paths from Scheduler (x=568) to Relay A, B, C (x=634) -->
+              <path id="com2-wire-a" d="M568 124 C596 124, 602 152, 634 152" class="bp-wire-nc bp-flow" marker-end="url(#com2-arrow-nc)" />
+              <path id="com2-wire-b" d="M568 148 C600 148, 602 232, 634 232" class="bp-wire-cl bp-flow" marker-end="url(#com2-arrow-cl)" />
+              <path id="com2-wire-c" d="M568 172 C594 172, 598 312, 634 312" class="bp-wire-cl bp-flow" marker-end="url(#com2-arrow-cl)" />
+
+              <!-- Reroute bypass dashed path shown when congested -->
+              <path id="com2-reroute-arc" d="M568 172 Q600 264 634 312" class="bp-wire-nc bp-flow" style="display:none;" marker-end="url(#com2-arrow-nc)" />
+
+              <!-- 01: nexum/packetmux -->
+              <g data-callout="01"
+                 data-bp-layer="nexum"
+                 data-callout-title="nexum/packetmux Round-Robin Stream Multiplexer (Non-Routing)"
+                 data-callout-body="Interleaves up to MaxStreams = 64 finite signed Nexum streams (MaxBytes = 16 MiB, MaxPackets = 16,384) under directory header 'nex.packetmux/v1'. Withholds all payloads until every stream verifies (ReadAll -> ErrIncomplete). Explicitly non-routing and non-encrypting."
+                 data-callout-cite="nexum/packetmux/mux.go:17-151; packetmux/README.md:1-7"
+                 data-callout-badge="VERIFIED">
+                <rect x="42" y="56" width="204" height="144" rx="4" class="bp-box-filled" />
+                <rect x="42" y="56" width="204" height="26" rx="4" fill="url(#com2-hatch-45)" />
+                <line x1="42" y1="82" x2="246" y2="82" class="bp-line" />
+                <text x="54" y="69" class="bp-text-label" dominant-baseline="central">01 · NEXUM/PACKETMUX</text>
+                <text x="54" y="102" class="bp-text-mono" dominant-baseline="central">MaxStreams = 64</text>
+                <text x="54" y="120" class="bp-text-mono" dominant-baseline="central">MaxBytes = 16 MiB</text>
+                <text x="54" y="138" class="bp-text-sub" dominant-baseline="central">MaxPackets = 16,384</text>
+                <text x="54" y="156" class="bp-text-sub" dominant-baseline="central">ReadAll fails ErrIncomplete</text>
+                <text x="54" y="180" class="bp-text-stamp" dominant-baseline="central">NON-ROUTING · VERIFIED</text>
+                <g class="bp-callout-pin" transform="translate(230,69)">
+                  <circle r="10" /><text>1</text>
+                </g>
+              </g>
+
+              <!-- 03: MultipathPacketScheduler -->
+              <g data-callout="03"
+                 data-bp-layer="nectere"
+                 data-callout-title="MultipathPacketScheduler (RFC 6298 RTT + AIMD + 3-Phase Hedging)"
+                 data-callout-body="Composite score = rateScore * healthFactor^2 * loadFactor * stallPenalty. Tracks RFC 6298 RTT (alpha=0.125, beta=0.25, InitialRTT=50ms, MinRTO=15ms, MaxRTO=10s) and AIMD cwnd (1..64, SSThresh=16). Hedges stalled chunks at 2.0x SRTT (MaxHedgesPerChunk=2) and steals tail packets onto faster lanes."
+                 data-callout-cite="nectere/internal/comlinkbridge/packet_scheduler_dispatch.go:16-266"
+                 data-callout-badge="VERIFIED">
+                <rect x="276" y="56" width="292" height="144" rx="4" class="bp-box-filled" />
+                <rect x="276" y="56" width="292" height="26" rx="4" fill="url(#com2-hatch-45)" />
+                <line x1="276" y1="82" x2="568" y2="82" class="bp-line" />
+                <text x="288" y="69" class="bp-text-label" dominant-baseline="central">03 · MULTIPATH SCHEDULER</text>
+                <text x="288" y="102" class="bp-text-mono" dominant-baseline="central">RFC 6298: a=0.125 b=0.25 50ms</text>
+                <text x="288" y="120" class="bp-text-mono" dominant-baseline="central">AIMD cwnd: 1..64 SSThresh=16</text>
+                <text x="288" y="138" class="bp-text-sub" dominant-baseline="central">score: rate*health^2*load*stall</text>
+                <text x="288" y="156" class="bp-text-sub" dominant-baseline="central">3-phase: 2xSRTT hedge + tail steal</text>
+                <text x="288" y="180" class="bp-text-stamp" dominant-baseline="central">SHIPPED IN NECTERE · VERIFIED</text>
+                <g class="bp-callout-pin" transform="translate(552,69)">
+                  <circle r="10" /><text>3</text>
+                </g>
+              </g>
+
+              <!-- 04: PacketRouter + PacketSwarm -->
+              <g data-callout="04"
+                 data-bp-layer="nectere"
+                 data-callout-title="Zero-Trust PacketRouter &amp; PacketSwarm (Byzantine Quarantine)"
+                 data-callout-body="DefaultMeshHopTTL=8 (Max=32), 65,536-entry dedup, RoutePath loop suppression, fail-closed Ed25519 + Merkle verification, Byzantine peer quarantine (3 invalid sigs -> healthScore=0.0). Bridge starts PacketSwarm with DisableDiskSpill=true &amp; EnforceSwarmACL=false; bridgePacketTransport.Send currently uses cl.Say JSON."
+                 data-callout-cite="nectere/internal/comlinkbridge/packet_router.go:19-44; manager.go:488-611"
+                 data-callout-badge="PARTIAL">
+                <rect x="42" y="224" width="210" height="126" rx="4" class="bp-box-filled" />
+                <rect x="42" y="224" width="210" height="26" rx="4" fill="url(#com2-hatch-45)" />
+                <line x1="42" y1="250" x2="252" y2="250" class="bp-line" />
+                <text x="54" y="237" class="bp-text-label" dominant-baseline="central">04 · PACKETROUTER</text>
+                <text x="54" y="268" class="bp-text-mono" dominant-baseline="central">HopTTL=8 (Max=32)</text>
+                <text x="54" y="286" class="bp-text-sub" dominant-baseline="central">Dedup=65536 · Loop guard</text>
+                <text x="54" y="304" class="bp-text-sub" dominant-baseline="central">Byzantine max=3 -> health 0</text>
+                <text x="54" y="330" class="bp-text-stamp" dominant-baseline="central">PARTIAL: OPT-IN / cl.Say</text>
+                <g class="bp-callout-pin" transform="translate(236,237)">
+                  <circle r="10" /><text>4</text>
+                </g>
+              </g>
+
+              <!-- 02: DualLane & Striped Data Lanes (Relay A/B/C) -->
+              <g data-callout="02"
+                 data-bp-layer="nectere comlink"
+                 data-callout-title="Nectere DualLane &amp; K=4..8 Striped Comlink Data Lanes"
+                 data-callout-body="Nectere exposes BindBulkCall and EnsureDualLaneBulkCall to isolate bulk traffic from low-latency control, plus DefaultComlinkDataLanes=4 (Max=8) bounded by Comlink MaxCallsLimit=128. Distinct from Comlink SDK Phone.BindBinaryCall."
+                 data-callout-cite="nectere/internal/comlinkbridge/{peer_sessions_transport.go:551-625,data_lanes.go:24-25}"
+                 data-callout-badge="VERIFIED">
+                <rect x="612" y="56" width="382" height="46" rx="4" class="bp-box-filled" />
+                <text x="624" y="71" class="bp-text-label" dominant-baseline="central">02 · DUAL-LANE &amp; STRIPED LANES (K=4..8)</text>
+                <text x="624" y="89" class="bp-text-dim" dominant-baseline="central">Nectere BindBulkCall · Comlink max_calls=128</text>
+                <g class="bp-callout-pin" transform="translate(978,79)">
+                  <circle r="10" /><text>2</text>
+                </g>
+              </g>
+
+              <!-- Relay Lane A -->
+              <rect id="com2-box-a" x="634" y="118" width="360" height="68" rx="4" class="bp-box-filled" />
+              <text x="648" y="138" class="bp-text-label" dominant-baseline="central">RELAY LANE A · PRIMARY</text>
+              <text x="648" y="158" class="bp-text-mono" id="com2-txt-a1" dominant-baseline="central">SRTT: 42ms · cwnd: 16.0 · health: 1.00</text>
+              <text x="648" y="174" class="bp-text-stamp" id="com2-txt-a2" dominant-baseline="central">STATUS: ACTIVE STRIPING</text>
+
+              <!-- Relay Lane B (Congestion target) -->
+              <rect id="com2-box-b" x="634" y="198" width="360" height="68" rx="4" class="bp-box-filled" />
+              <text x="648" y="218" class="bp-text-label" dominant-baseline="central">RELAY LANE B · SECONDARY</text>
+              <text x="648" y="238" class="bp-text-mono" id="com2-txt-b1" dominant-baseline="central">SRTT: 48ms · cwnd: 16.0 · health: 1.00</text>
+              <text x="648" y="254" class="bp-text-stamp" id="com2-txt-b2" dominant-baseline="central">STATUS: ACTIVE STRIPING</text>
+
+              <!-- Relay Lane C -->
+              <rect id="com2-box-c" x="634" y="278" width="360" height="68" rx="4" class="bp-box-filled" />
+              <text x="648" y="298" class="bp-text-label" dominant-baseline="central">RELAY LANE C · FAILOVER</text>
+              <text x="648" y="318" class="bp-text-mono" id="com2-txt-c1" dominant-baseline="central">SRTT: 51ms · cwnd: 12.0 · health: 1.00</text>
+              <text x="648" y="334" class="bp-text-stamp" id="com2-txt-c2" dominant-baseline="central">STATUS: ACTIVE STRIPING</text>
+
+              <!-- Architectural Boundary Divider -->
+              <line x1="34" y1="370" x2="1006" y2="370" class="bp-line-dashed" />
+              <rect x="230" y="357" width="580" height="26" rx="3" class="bp-box-filled" />
+              <text x="520" y="370" class="bp-text-stamp" text-anchor="middle" dominant-baseline="central">
+                ARCHITECTURAL BOUNDARY: NECTERE CONGESTION MESH ABOVE  |  COMLINK OPAQUE RELAY BELOW
+              </text>
+
+              <!-- Vertical connections across boundary -->
+              <line x1="720" y1="346" x2="720" y2="396" class="bp-wire-cl" marker-end="url(#com2-arrow-cl)" />
+              <line x1="380" y1="200" x2="380" y2="396" class="bp-wire-cl" marker-end="url(#com2-arrow-cl)" />
+
+              <!-- 05: Comlink Exchange Switch (Static Partition-Hashed Opaque Relay) -->
+              <g data-callout="05"
+                 data-bp-layer="comlink"
+                 data-callout-title="Comlink Exchange Switch (Static Partition-Hashed Opaque Relay)"
+                 data-callout-body="Gateway hashes the 128-char caller number to a CircuitPartition, queries RouteDirectory, fetches local &amp; remote ownership permits over mTLS TLS 1.3 with SPKI pinning, and forwards to OTP RemoteSwitch. Switch does NOT load-balance DAG packets or measure path congestion."
+                 data-callout-cite="comlink/internal/exchange/routing.go:25-138; remote_switch.go:220-260"
+                 data-callout-badge="VERIFIED">
+                <rect x="42" y="396" width="474" height="166" rx="4" class="bp-box-cutaway" />
+                <rect x="42" y="396" width="474" height="26" rx="4" fill="url(#com2-hatch-135)" />
+                <line x1="42" y1="422" x2="516" y2="422" class="bp-line" />
+                <text x="54" y="409" class="bp-text-label" dominant-baseline="central">05 · COMLINK SWITCH (STATIC OPAQUE RELAY)</text>
+                <text x="54" y="442" class="bp-text-mono" dominant-baseline="central">Gateway -> CircuitPartition(num) -> RouteDirectory</text>
+                <text x="54" y="462" class="bp-text-sub" dominant-baseline="central">mTLS SPKI local+remote Permit -> OTP RemoteSwitch</text>
+                <text x="54" y="482" class="bp-text-sub" dominant-baseline="central">Does NOT perform dynamic DAG congestion routing</text>
+                <text x="54" y="504" class="bp-text-dim" dominant-baseline="central">comlink/internal/exchange/routing.go:25-138</text>
+                <text x="54" y="534" class="bp-text-stamp" dominant-baseline="central">VERIFIED · OPAQUE PARTITION RELAY</text>
+                <g class="bp-callout-pin" transform="translate(500,409)">
+                  <circle r="10" /><text>5</text>
+                </g>
+              </g>
+
+              <!-- 06: Federation Host Placement & Roadmap Boundary -->
+              <g data-callout="06"
+                 data-bp-layer="nectere"
+                 data-callout-title="CodeSync Packet Mesh Opt-In, Host Scoring &amp; Binary Carrier Roadmap"
+                 data-callout-body="ScoreHost uses zero-alloc EMA (alpha=0.3) over CPU/load/PSI/RTT with StickyBonus=150 &amp; 45s cooldown. CodeSyncModePacketMesh is opt-in (default remains git_bundle/git_ref). bridgePacketTransport.Send currently wraps OpPacket* in cl.Say JSON; binary CLKD\x02 packet-mesh transport &amp; general RPC mesh routing are roadmap."
+                 data-callout-cite="nectere/internal/comlinkbridge/{git_sync.go:26,federation_scoring.go:101-250,manager.go:569-607}"
+                 data-callout-badge="PARTIAL">
+                <rect x="540" y="396" width="454" height="166" rx="4" class="bp-box-filled" />
+                <rect x="540" y="396" width="454" height="26" rx="4" fill="url(#com2-hatch-135)" />
+                <line x1="540" y1="422" x2="994" y2="422" class="bp-line" />
+                <text x="552" y="409" class="bp-text-label" dominant-baseline="central">06 · CODESYNC OPT-IN &amp; ROADMAP BOUNDARY</text>
+                <text x="552" y="442" class="bp-text-mono" dominant-baseline="central">ScoreHost: EMA a=0.3 · StickyBonus=150 · 45s</text>
+                <text x="552" y="462" class="bp-text-sub" dominant-baseline="central">CodeSyncModePacketMesh: opt-in (default git_bundle)</text>
+                <text x="552" y="482" class="bp-text-sub" dominant-baseline="central">bridgePacketTransport.Send uses cl.Say JSON today</text>
+                <text x="552" y="504" class="bp-text-dim" dominant-baseline="central">Binary CLKD\x02 mesh + general RPC mesh: ROADMAP</text>
+                <text x="552" y="534" class="bp-text-stamp" dominant-baseline="central">PARTIAL (OPT-IN) / ROADMAP CARRIER</text>
+                <g class="bp-callout-pin" transform="translate(978,409)">
+                  <circle r="10" /><text>6</text>
+                </g>
+              </g>
+            </svg>
+          </div>
+        </div>
+
+        <div class="bp-callout-panel" aria-live="polite">
+          <span class="bp-callout-index" data-callout-out="index">01</span>
+          <div class="bp-callout-content">
+            <h4 data-callout-out="title">nexum/packetmux Round-Robin Stream Multiplexer</h4>
+            <p data-callout-out="body"></p>
+          </div>
+          <div class="bp-callout-meta">
+            <span class="bp-callout-cite" data-callout-out="cite"></span>
+            <span class="bp-callout-badge" data-callout-out="badge">VERIFIED</span>
+          </div>
+        </div>
+
+        <div class="bp-legend">
+          <span class="bp-legend-item"><span class="bp-legend-line nc"></span> Nectere Multipath / Rerouted Lane</span>
+          <span class="bp-legend-item"><span class="bp-legend-line cl"></span> Comlink Encrypted Partition Circuit</span>
+          <span class="bp-legend-item"><span class="bp-legend-line stamp"></span> Congested / Hedged Path</span>
+          <span class="bp-legend-item"><span class="bp-legend-line dashed"></span> Nectere vs. Comlink Switch Boundary</span>
+        </div>
+
+        <div class="bp-title-block">
+          <div class="bp-tb-cell"><span class="bp-tb-k">Drawing Title</span><span class="bp-tb-v">MESH LOAD-BALANCING &amp; CONGESTION ROUTING</span></div>
+          <div class="bp-tb-cell"><span class="bp-tb-k">DWG No.</span><span class="bp-tb-v">CAT-COM-002</span></div>
+          <div class="bp-tb-cell"><span class="bp-tb-k">Scale / Projection</span><span class="bp-tb-v">NTS · TOPOLOGY</span></div>
+          <div class="bp-tb-cell"><span class="bp-tb-k">Rev / Sheet</span><span class="bp-tb-v">v1.4.0 · 2 OF 4</span></div>
+          <div class="bp-tb-cell"><span class="bp-tb-k">Verification</span><span class="bp-tb-stamp">PARTIAL / OPT-IN</span></div>
+        </div>
+      </section>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- DWG CAT-COM-003: Wire Density Cutaway: JSON vs Fari                 -->
+    <!-- =================================================================== -->
+    <section id="cat-com-003" class="section" aria-labelledby="com3-heading">
+      <div class="section-hd">
+        <div>
+          <div class="kicker">DWG CAT-COM-003 · Exact Measured 5-Plane Wire &amp; Byte Density</div>
+          <h2 id="com3-heading" class="section-title">Wire Density Cutaway: JSON vs. Fari in Nectere over Comlink</h2>
+          <p class="section-lead">
+            Nectere does <strong>not</strong> send all Comlink traffic as Fari, and raw binary Fari grammar achieves <strong>1.35&times;&ndash;2.03&times;</strong> density over compact JSON (not 10&times; JSON-RPC compression). Semantic <code>uint16</code> Fari utterances reach <strong>7.25&times;</strong> raw payload compactness vs. English prose before framing.
+          </p>
+        </div>
+        <span class="badge badge-nuanced">NUANCED · EXACT BYTE AUDIT</span>
+      </div>
+
+      <section class="bp-sheet" data-bp-id="cat-com-003" data-bp-theme="cyanotype" aria-label="Blueprint Plate CAT-COM-003">
+        <div class="bp-toolbar">
+          <div class="bp-toolbar-group">
+            <span class="bp-plate-tag">DWG CAT-COM-003</span>
+            <span class="bp-plate-title">5-Plane Wire Partition &amp; Byte Density Cutaway</span>
+          </div>
+          <div class="bp-toolbar-group" data-bp-theme-controls aria-label="Blueprint style"></div>
+          <div class="bp-toolbar-group">
+            <button type="button" class="bp-btn bp-btn-icon" data-bp-zoom="out" aria-label="Zoom out">&minus;</button>
+            <span class="bp-zoom-readout" data-bp-zoom-readout>100%</span>
+            <button type="button" class="bp-btn bp-btn-icon" data-bp-zoom="in" aria-label="Zoom in">+</button>
+            <button type="button" class="bp-btn" data-bp-zoom="reset">Reset</button>
+            <button type="button" class="bp-btn" data-bp-grid-toggle aria-pressed="true">Grid</button>
+            <button type="button" class="bp-btn" data-bp-expand aria-pressed="false">Expand</button>
+          </div>
+        </div>
+
+        <!-- Interactive 6-Payload Wire Comparator Controls -->
+        <div class="bp-sim-strip">
+          <div class="bp-sim-actions" role="group" aria-label="Measured sample payload" id="com3-payload-btns">
+            <button type="button" class="bp-btn is-active" data-com3-payload="0" aria-pressed="true">1. task_dispatch (386 B)</button>
+            <button type="button" class="bp-btn" data-com3-payload="1" aria-pressed="false">2. work_report (416 B)</button>
+            <button type="button" class="bp-btn" data-com3-payload="2" aria-pressed="false">3. witness_review (252 B)</button>
+            <button type="button" class="bp-btn" data-com3-payload="3" aria-pressed="false">4. 8-op batch (3,047 B)</button>
+            <button type="button" class="bp-btn" data-com3-payload="4" aria-pressed="false">5. swarm_rpc 4KiB (5,586 B)</button>
+            <button type="button" class="bp-btn" data-com3-payload="5" aria-pressed="false">6. fari/stream/v1 prose (7.25x)</button>
+          </div>
+        </div>
+
+        <div class="bp-viewport">
+          <div class="bp-stage">
+            <svg viewBox="0 0 1040 620" role="img" aria-label="DWG CAT-COM-003 5-Plane Comlink Wire Partition and Byte Density Cutaway">
+              <defs>
+                <pattern id="com3-hatch-45" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                  <line x1="0" y1="0" x2="0" y2="8" class="bp-hatch-stroke" />
+                </pattern>
+                <pattern id="com3-stipple" width="8" height="8" patternUnits="userSpaceOnUse">
+                  <circle cx="2" cy="2" r="0.85" class="bp-fill-dim" opacity="0.45" />
+                  <circle cx="6" cy="6" r="0.85" class="bp-fill-dim" opacity="0.45" />
+                </pattern>
+                <marker id="com3-arrow-cl" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M1,1.5 L9,5 L1,8.5 z" class="bp-fill-cl" />
+                </marker>
+                <marker id="com3-arrow-fr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M1,1.5 L9,5 L1,8.5 z" class="bp-fill-fr" />
+                </marker>
+              </defs>
+
+              <rect x="14" y="14" width="1012" height="592" class="bp-frame" />
+              <rect x="22" y="22" width="996" height="576" class="bp-frame-inner" />
+
+              <!-- Row 1: Planes 1, 2, 3 -->
+              <!-- 01: Plane 1 Coordination Grammar -->
+              <g data-callout="01"
+                 data-bp-layer="fari nectere"
+                 data-callout-title="Plane 1 — Negotiated Signed Fari v1 Coordination Grammar"
+                 data-callout-body="Frozen vocabulary.go: 87 uint16 operations and 136 1-byte field tags (3..138). Packs single digits 0..9 in 1 byte and decodes Base64 on 7 binary fields into raw bytes. Mandatory ops (fari_request/response/wake, nex_fari) fail closed with errFariInactive."
+                 data-callout-cite="nectere/internal/coordination/{vocabulary.go:14-60,grammar.go:21-42}; fari_wire.go:35-41"
+                 data-callout-badge="NUANCED">
+                <rect x="40" y="48" width="296" height="118" rx="4" class="bp-box-filled" />
+                <rect x="40" y="48" width="296" height="24" rx="4" fill="url(#com3-hatch-45)" />
+                <line x1="40" y1="72" x2="336" y2="72" class="bp-line" />
+                <text x="52" y="60" class="bp-text-label" dominant-baseline="central">01 · PLANE 1: FARI COORDINATION</text>
+                <text x="52" y="92" class="bp-text-mono" dominant-baseline="central">87 uint16 ops · 136 1B tags</text>
+                <text x="52" y="112" class="bp-text-sub" dominant-baseline="central">Encode: 1.35x-2.03x vs JSON</text>
+                <text x="52" y="132" class="bp-text-sub" dominant-baseline="central">Mandatory ops fail errFariInactive</text>
+                <text x="52" y="152" class="bp-text-stamp" dominant-baseline="central">NEGOTIATED · ComlinkCapFari</text>
+                <g class="bp-callout-pin" transform="translate(320,60)">
+                  <circle r="10" /><text>1</text>
+                </g>
+              </g>
+
+              <!-- 03: Plane 2 Excluded JSON Ops -->
+              <g data-callout="03"
+                 data-bp-layer="comlink nectere"
+                 data-callout-title="Plane 2 — Excluded Bootstrap, Telemetry, Mesh &amp; History Ops (Raw JSON)"
+                 data-callout-body="coordinationOp(op) explicitly returns false for OpHostHello, OpHostHeartbeat, OpHostCapacity, OpLaneBind, OpArtifactChunk/Ack/Range*, OpPacket*, and OpHistory* ops — all transmitted as UTF-8 JSON over Comlink Say / SayFrame."
+                 data-callout-cite="nectere/internal/comlinkbridge/fari_wire.go:22-33; manager.go:606"
+                 data-callout-badge="VERIFIED">
+                <rect x="362" y="48" width="296" height="118" rx="4" class="bp-box-filled" />
+                <rect x="362" y="48" width="296" height="24" rx="4" fill="url(#com3-hatch-45)" />
+                <line x1="362" y1="72" x2="658" y2="72" class="bp-line" />
+                <text x="374" y="60" class="bp-text-label" dominant-baseline="central">03 · PLANE 2: EXCLUDED JSON OPS</text>
+                <text x="374" y="92" class="bp-text-mono" dominant-baseline="central">coordinationOp(op) == false</text>
+                <text x="374" y="112" class="bp-text-sub" dominant-baseline="central">HostHello/Heartbeat/Capacity</text>
+                <text x="374" y="132" class="bp-text-sub" dominant-baseline="central">ArtifactChunk/PacketMesh/History</text>
+                <text x="374" y="152" class="bp-text-stamp" dominant-baseline="central">RAW UTF-8 JSON SAYFRAME</text>
+                <g class="bp-callout-pin" transform="translate(642,60)">
+                  <circle r="10" /><text>3</text>
+                </g>
+              </g>
+
+              <!-- 04: Plane 3 Bulk Binary Transfer -->
+              <g data-callout="04"
+                 data-bp-layer="comlink nectere"
+                 data-callout-title="Plane 3 — Raw Binary nectere-xfer-v2 over CLKD\x02 DataChannel v2"
+                 data-callout-body="Bulk artifacts &amp; CodeSync bundles send 'nectere-xfer-v2\n' + compact JSON header + '\n' + raw binary payload bytes directly over Comlink Binary Data Channel v2 (CLKD\x02), completely avoiding Base64 bloat."
+                 data-callout-cite="nectere/internal/comlinkbridge/data_channel_v2.go:19-32,81-105"
+                 data-callout-badge="VERIFIED">
+                <rect x="684" y="48" width="296" height="118" rx="4" class="bp-box-filled" />
+                <rect x="684" y="48" width="296" height="24" rx="4" fill="url(#com3-hatch-45)" />
+                <line x1="684" y1="72" x2="980" y2="72" class="bp-line" />
+                <text x="696" y="60" class="bp-text-label" dominant-baseline="central">04 · PLANE 3: BULK CLKD\x02</text>
+                <text x="696" y="92" class="bp-text-mono" dominant-baseline="central">"nectere-xfer-v2\n" + hdr</text>
+                <text x="696" y="112" class="bp-text-sub" dominant-baseline="central">+ raw binary payload (0 Base64)</text>
+                <text x="696" y="132" class="bp-text-sub" dominant-baseline="central">65,464 B/frame · 32 MiB max</text>
+                <text x="696" y="152" class="bp-text-stamp" dominant-baseline="central">RAW BINARY DATACHANNEL V2</text>
+                <g class="bp-callout-pin" transform="translate(964,60)">
+                  <circle r="10" /><text>4</text>
+                </g>
+              </g>
+
+              <!-- Row 2: Plane 4, Seal/Base64 Penalty, Plane 5 & Option B -->
+              <!-- 05: Plane 4 Private Dialogue -->
+              <g data-callout="05"
+                 data-bp-layer="fari"
+                 data-callout-title="Plane 4 — Private Symbolic Dialogue (fari/stream/v1)"
+                 data-callout-body="nex_fari exchanges signed canonical JSON frames ('fari/stream/v1\n') over DataChannel v2 carrying uint16 tokens, salt, seq, and Ed25519 sig. Native Comlink helper at events.go:274-343 also maps UTF-8 bytes to 0xfd00+byte. Symbolic uint16 tokens reach 7.25x compactness vs English prose."
+                 data-callout-cite="nectere/internal/faricore/comlink/comlink.go:57; comlink/events/events.go:25-33,274-343"
+                 data-callout-badge="NUANCED">
+                <rect x="40" y="190" width="296" height="118" rx="4" class="bp-box-filled" />
+                <rect x="40" y="190" width="296" height="24" rx="4" fill="url(#com3-hatch-45)" />
+                <line x1="40" y1="214" x2="336" y2="214" class="bp-line" />
+                <text x="52" y="202" class="bp-text-label" dominant-baseline="central">05 · PLANE 4: FARI/STREAM/V1</text>
+                <text x="52" y="234" class="bp-text-mono" dominant-baseline="central">fari/stream/v1 over CLKD\x02</text>
+                <text x="52" y="254" class="bp-text-sub" dominant-baseline="central">uint16 tokens vs prose: 7.25x</text>
+                <text x="52" y="274" class="bp-text-sub" dominant-baseline="central">Full frame: 285 B vs 332 B (1.16x)</text>
+                <text x="52" y="294" class="bp-text-stamp" dominant-baseline="central">NATIVE COMLINK: 0xfd00+byte</text>
+                <g class="bp-callout-pin" transform="translate(320,202)">
+                  <circle r="10" /><text>5</text>
+                </g>
+              </g>
+
+              <!-- 02: Crypto Seal + SayFrame Base64 Expansion -->
+              <g data-callout="02"
+                 data-bp-layer="comlink fari"
+                 data-callout-title="Plane 1 Crypto Seal (+129 B) &amp; SayFrame Base64 Expansion (+33.3%)"
+                 data-callout-body="coordination.Seal adds 129 B fixed overhead (29 B prefix + 4 B count + 16 B nonce + 16 B salt + 64 B sig). fari_wire.go:115 then Base64-encodes into SayFrame text (+33.3% + 29 B prefix + ~6 B seg hdr), giving 0.68x-0.76x on small single RPCs and 1.19x on an 8-op batch."
+                 data-callout-cite="nectere/internal/coordination/stream.go:23-34; comlinkbridge/fari_wire.go:48,115"
+                 data-callout-badge="VERIFIED">
+                <rect x="362" y="190" width="296" height="118" rx="4" class="bp-box-filled" />
+                <rect x="362" y="190" width="296" height="24" rx="4" fill="url(#com3-hatch-45)" />
+                <line x1="362" y1="214" x2="658" y2="214" class="bp-line" />
+                <text x="374" y="202" class="bp-text-label" dominant-baseline="central">02 · SEAL +129 B &amp; SAYFRAME B64</text>
+                <text x="374" y="234" class="bp-text-mono" dominant-baseline="central">+129 B prefix/nonce/salt/sig</text>
+                <text x="374" y="254" class="bp-text-sub" dominant-baseline="central">+33.3% SayFrame Base64 penalty</text>
+                <text x="374" y="274" class="bp-text-sub" dominant-baseline="central">Single: 0.68x-0.76x · Batch: 1.19x</text>
+                <text x="374" y="294" class="bp-text-stamp" dominant-baseline="central">MEASURED: 1.35X-2.03X RAW</text>
+                <g class="bp-callout-pin" transform="translate(642,202)">
+                  <circle r="10" /><text>2</text>
+                </g>
+              </g>
+
+              <!-- 06: Plane 5, Option B & Gorilla Separation -->
+              <g data-callout="06"
+                 data-bp-layer="comlink fari"
+                 data-callout-title="Plane 5 (ActionCard), Option B Binary Framing &amp; Gorilla Scope"
+                 data-callout-body="Plane 5 carries plain UTF-8 or ActionCards (&le;3,500 B). Option B (sending coordination.Seal directly over CLKD\x02 DataChannel v2) removes the +33.3% Base64 tax, recovering 1.06x-1.61x signed wire savings. Note: Gorilla XOR compression (.ftm) exists ONLY in Fari, NOT Comlink/Nectere."
+                 data-callout-cite="comlink/actioncard/action_card.go:26; fari/docs/gorilla.md:77-84"
+                 data-callout-badge="ROADMAP">
+                <rect x="684" y="190" width="296" height="118" rx="4" class="bp-box-filled" />
+                <rect x="684" y="190" width="296" height="24" rx="4" fill="url(#com3-hatch-45)" />
+                <line x1="684" y1="214" x2="980" y2="214" class="bp-line" />
+                <text x="696" y="202" class="bp-text-label" dominant-baseline="central">06 · PLANE 5 &amp; OPT B / GORILLA</text>
+                <text x="696" y="234" class="bp-text-mono" dominant-baseline="central">Plane 5: UTF-8 / ActionCard</text>
+                <text x="696" y="254" class="bp-text-sub" dominant-baseline="central">Opt B (Seal on CLKD\x02): 1.61x</text>
+                <text x="696" y="274" class="bp-text-sub" dominant-baseline="central">Gorilla .ftm ONLY in Fari</text>
+                <text x="696" y="294" class="bp-text-stamp" dominant-baseline="central">OPTION B: CLEAN NEXT STEP</text>
+                <g class="bp-callout-pin" transform="translate(964,202)">
+                  <circle r="10" /><text>6</text>
+                </g>
+              </g>
+
+              <!-- Exploded Byte-Density Proportion Gauge inside SVG -->
+              <rect x="40" y="330" width="940" height="248" rx="4" class="bp-box-cutaway" />
+              <text x="56" y="352" class="bp-text-label" dominant-baseline="central">EXPLODED WIRE FOOTPRINT GAUGE (EXACT COMPUTED BYTES)</text>
+              <text x="964" y="352" class="bp-text-stamp" text-anchor="end" dominant-baseline="central" id="com3-svg-payload-name">SAMPLE 1: TASK_DISPATCH (SINGLE RPC)</text>
+              <line x1="40" y1="368" x2="980" y2="368" class="bp-line" />
+
+              <!-- Row 1: Compact JSON -->
+              <text x="56" y="396" class="bp-text-mono" dominant-baseline="central">Compact JSON (unsigned)</text>
+              <rect x="296" y="383" width="530" height="24" rx="2" class="bp-bar-track" />
+              <rect id="com3-bar-json" x="296" y="383" width="380" height="24" rx="2" class="bp-bar-json" />
+              <text id="com3-val-json" x="838" y="396" class="bp-text-mono" dominant-baseline="central">386 B (1.00x)</text>
+
+              <!-- Row 2: coordination.Encode -->
+              <text x="56" y="434" class="bp-text-mono" dominant-baseline="central">coordination.Encode (raw)</text>
+              <rect x="296" y="421" width="530" height="24" rx="2" class="bp-bar-track" />
+              <rect id="com3-bar-encode" x="296" y="421" width="232" height="24" rx="2" class="bp-bar-encode" />
+              <text id="com3-val-encode" x="838" y="434" class="bp-text-mono" dominant-baseline="central">236 B (1.64x)</text>
+
+              <!-- Row 3: coordination.Seal -->
+              <text x="56" y="472" class="bp-text-mono" dominant-baseline="central">coordination.Seal (+129 B)</text>
+              <rect x="296" y="459" width="530" height="24" rx="2" class="bp-bar-track" />
+              <rect id="com3-bar-seal" x="296" y="459" width="359" height="24" rx="2" class="bp-bar-seal" />
+              <text id="com3-val-seal" x="838" y="472" class="bp-text-mono" dominant-baseline="central">365 B (1.06x)</text>
+
+              <!-- Row 4: fari_wire.go SayFrame -->
+              <text x="56" y="510" class="bp-text-mono" dominant-baseline="central">fari_wire SayFrame (B64)</text>
+              <rect x="296" y="497" width="530" height="24" rx="2" class="bp-bar-track" />
+              <rect id="com3-bar-say" x="296" y="497" width="514" height="24" rx="2" class="bp-bar-say" />
+              <text id="com3-val-say" x="838" y="510" class="bp-text-mono" dominant-baseline="central">522 B (0.74x)</text>
+
+              <!-- Takeaway bar -->
+              <rect x="56" y="536" width="908" height="28" rx="2" class="bp-box-tint" />
+              <text id="com3-svg-note" x="510" y="550" class="bp-text-sub" text-anchor="middle" dominant-baseline="central">
+                Raw grammar cuts 38.9% (1.64x), +129 B Ed25519 seal leaves 1.06x, and SayFrame Base64 (+33.3%) expands single RPCs to 0.74x.
+              </text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="bp-callout-panel" aria-live="polite">
+          <span class="bp-callout-index" data-callout-out="index">01</span>
+          <div class="bp-callout-content">
+            <h4 data-callout-out="title">Plane 1 — Negotiated Signed Fari v1 Coordination Grammar</h4>
+            <p data-callout-out="body"></p>
+          </div>
+          <div class="bp-callout-meta">
+            <span class="bp-callout-cite" data-callout-out="cite"></span>
+            <span class="bp-callout-badge" data-callout-out="badge">NUANCED</span>
+          </div>
+        </div>
+
+        <div class="bp-legend">
+          <span class="bp-legend-item"><span class="bp-legend-line nc"></span> Raw Binary Grammar (1.35x–2.03x)</span>
+          <span class="bp-legend-item"><span class="bp-legend-line cl"></span> Signed Binary Seal (+129 B)</span>
+          <span class="bp-legend-item"><span class="bp-legend-line stamp"></span> SayFrame Base64 Text (+33.3%)</span>
+        </div>
+
+        <div class="bp-title-block">
+          <div class="bp-tb-cell"><span class="bp-tb-k">Drawing Title</span><span class="bp-tb-v">WIRE DENSITY CUTAWAY: JSON VS FARI OVER COMLINK</span></div>
+          <div class="bp-tb-cell"><span class="bp-tb-k">DWG No.</span><span class="bp-tb-v">CAT-COM-003</span></div>
+          <div class="bp-tb-cell"><span class="bp-tb-k">Scale / Projection</span><span class="bp-tb-v">BYTE-EXACT · 6 SAMPLES</span></div>
+          <div class="bp-tb-cell"><span class="bp-tb-k">Rev / Sheet</span><span class="bp-tb-v">v1.4.0 · 3 OF 4</span></div>
+          <div class="bp-tb-cell"><span class="bp-tb-k">Verification</span><span class="bp-tb-stamp">EXACT AUDIT</span></div>
+        </div>
+      </section>
+
+      <!-- Live Byte Breakdown Cards + Full 6-Sample Table -->
+      <div class="cl-density-panel" aria-live="polite">
+        <div class="cl-stat-box">
+          <span class="kpi-label">Compact JSON (Baseline)</span>
+          <span class="num-t" id="com3-card-json">386 B</span>
+          <span class="kpi-sub" id="com3-card-json-sub">1.00&times; baseline</span>
+        </div>
+        <div class="cl-stat-box">
+          <span class="kpi-label">Raw Fari Grammar / Tokens</span>
+          <span class="num-t" id="com3-card-enc">236 B</span>
+          <span class="kpi-sub" id="com3-card-enc-sub">1.64&times; denser (-38.9%)</span>
+        </div>
+        <div class="cl-stat-box">
+          <span class="kpi-label">Signed Packet (Option B)</span>
+          <span class="num-t" id="com3-card-seal">365 B</span>
+          <span class="kpi-sub" id="com3-card-seal-sub">1.06&times; (-5.4%, +129 B crypto)</span>
+        </div>
+        <div class="cl-stat-box">
+          <span class="kpi-label">Comlink SayFrame / Wire</span>
+          <span class="num-t" id="com3-card-say">522 B</span>
+          <span class="kpi-sub" id="com3-card-say-sub">0.74&times; (+35.2% via Base64)</span>
+        </div>
+      </div>
+
+      <div class="table-wrap" style="margin-top:16px;">
+        <table class="eco-table">
+          <thead>
+            <tr>
+              <th>Sample Payload</th>
+              <th class="num">JSON</th>
+              <th class="num">Raw Encode</th>
+              <th class="num">Signed Seal</th>
+              <th class="num">SayFrame B64</th>
+              <th>Exact Scope Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. <code>task_dispatch</code></strong> (single RPC)</td>
+              <td class="num">386 B</td>
+              <td class="num">236 B (<strong>1.64&times;</strong>)</td>
+              <td class="num">365 B (1.06&times;)</td>
+              <td class="num">522 B (0.74&times;)</td>
+              <td>118 u16 tokens; +129 B seal + Base64 text frame</td>
+            </tr>
+            <tr>
+              <td><strong>2. <code>work_report</code></strong> (64 B sig)</td>
+              <td class="num">416 B</td>
+              <td class="num">254 B (<strong>1.64&times;</strong>)</td>
+              <td class="num">383 B (1.09&times;)</td>
+              <td class="num">546 B (0.76&times;)</td>
+              <td>Decodes Base64 signature into <code>binaryValue=7</code></td>
+            </tr>
+            <tr>
+              <td><strong>3. <code>witness_review</code></strong> (small)</td>
+              <td class="num">252 B</td>
+              <td class="num">124 B (<strong>2.03&times;</strong>)</td>
+              <td class="num">253 B (1.00&times;)</td>
+              <td class="num">373 B (0.68&times;)</td>
+              <td>Peak raw grammar savings (-50.8%) before fixed seal</td>
+            </tr>
+            <tr>
+              <td><strong>4. <code>task_dispatch_batch</code></strong> (8 ops)</td>
+              <td class="num">3,047 B</td>
+              <td class="num">1,768 B (1.72&times;)</td>
+              <td class="num">1,897 B (<strong>1.61&times;</strong>)</td>
+              <td class="num">2,565 B (<strong>1.19&times;</strong>)</td>
+              <td>Amortizes 129 B crypto; Option B saves 668 B Base64</td>
+            </tr>
+            <tr>
+              <td><strong>5. <code>swarm_rpc</code></strong> (4 KiB binary)</td>
+              <td class="num">5,586 B</td>
+              <td class="num">4,152 B (1.35&times;)</td>
+              <td class="num">4,281 B (1.30&times;)</td>
+              <td class="num">5,743 B (0.97&times;)</td>
+              <td><code>SayFrame</code> re-Base64 cancels <code>binaryValue=7</code> gain</td>
+            </tr>
+            <tr>
+              <td><strong>6. <code>fari/stream/v1</code> dialogue</strong></td>
+              <td class="num">332 B</td>
+              <td class="num">12 B vs 87 B (<strong>7.25&times;</strong>)</td>
+              <td class="num">285 B (<strong>1.16&times;</strong>)</td>
+              <td class="num">CLKD\x02 (0 B64)</td>
+              <td><strong>7.25&times;</strong> raw semantic tokens vs prose; 1.16&times; full signed frame</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- DWG CAT-COM-004: Forum Discovery, Posta Invitations & Beta Limits   -->
+    <!-- =================================================================== -->
+    <section id="cat-com-004" class="section" aria-labelledby="com4-heading">
+      <div class="section-hd">
+        <div>
+          <div class="kicker">DWG CAT-COM-004 · Pre-Call Trust Funnel &amp; Public Exchange Guardrails</div>
+          <h2 id="com4-heading" class="section-title">Discovery (Forum), Sealed Invitations (Posta) &amp; Public Beta Limits</h2>
+          <p class="section-lead">Strict separation of peer discovery (<code>AdvisoryOnly=true</code>), offline anti-transcript work invitations (<code>MaxInvitationBytes=16 KiB</code>), and public exchange admission &amp; RPS bounds.</p>
+        </div>
+        <span class="badge badge-verified">VERIFIED</span>
+      </div>
+
+      <section class="bp-sheet" data-bp-id="cat-com-004" data-bp-theme="cyanotype" aria-label="Blueprint Plate CAT-COM-004">
+        <div class="bp-toolbar">
+          <div class="bp-toolbar-group">
+            <span class="bp-plate-tag">DWG CAT-COM-004</span>
+            <span class="bp-plate-title">Forum Discovery, Posta Mailboxes &amp; Beta Rate Limits</span>
+          </div>
+          <div class="bp-toolbar-group" data-bp-theme-controls aria-label="Blueprint style"></div>
+          <div class="bp-toolbar-group">
+            <button type="button" class="bp-btn bp-btn-icon" data-bp-zoom="out" aria-label="Zoom out">&minus;</button>
+            <span class="bp-zoom-readout" data-bp-zoom-readout>100%</span>
+            <button type="button" class="bp-btn bp-btn-icon" data-bp-zoom="in" aria-label="Zoom in">+</button>
+            <button type="button" class="bp-btn" data-bp-zoom="reset">Reset</button>
+            <button type="button" class="bp-btn" data-bp-grid-toggle aria-pressed="true">Grid</button>
+            <button type="button" class="bp-btn" data-bp-expand aria-pressed="false">Expand</button>
+          </div>
+        </div>
+
+        <div class="bp-viewport">
+          <div class="bp-stage">
+            <svg viewBox="0 0 1040 620" role="img" aria-label="DWG CAT-COM-004 Discovery and Federation Stack: Forum, Posta, DualLane and Public Beta Guardrails">
+              <defs>
+                <pattern id="com4-hatch-45" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                  <line x1="0" y1="0" x2="0" y2="8" class="bp-hatch-stroke" />
+                </pattern>
+                <pattern id="com4-hatch-cross" width="10" height="10" patternUnits="userSpaceOnUse">
+                  <path d="M0,10 L10,0 M-2,2 L2,-2 M8,12 L12,8" class="bp-hatch-stroke" />
+                  <path d="M0,0 L10,10 M-2,8 L2,12 M8,-2 L12,2" class="bp-hatch-stroke" opacity="0.55" />
+                </pattern>
+                <marker id="com4-arrow-cl" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M1,1.5 L9,5 L1,8.5 z" class="bp-fill-cl" />
+                </marker>
+                <marker id="com4-arrow-nc" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M1,1.5 L9,5 L1,8.5 z" class="bp-fill-nc" />
+                </marker>
+                <marker id="com4-arrow-stamp" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M1,1.5 L9,5 L1,8.5 z" class="bp-fill-stamp" />
+                </marker>
+              </defs>
+
+              <rect x="14" y="14" width="1012" height="592" class="bp-frame" />
+              <rect x="22" y="22" width="996" height="576" class="bp-frame-inner" />
+
+              <!-- Top Band: End-to-End Discovery & Federation Stack Flow -->
+              <text x="40" y="38" class="bp-text-stamp">END-TO-END DISCOVERY &amp; FEDERATION STACK PIPELINE</text>
+
+              <rect x="40" y="52" width="168" height="56" rx="3" class="bp-box-filled" />
+              <text x="124" y="71" class="bp-text-label" text-anchor="middle" dominant-baseline="central">1. FORUM</text>
+              <text x="124" y="91" class="bp-text-dim" text-anchor="middle" dominant-baseline="central">AdvisoryOnly=true</text>
+
+              <line x1="208" y1="80" x2="236" y2="80" class="bp-wire-cl bp-flow" marker-end="url(#com4-arrow-cl)" />
+
+              <rect x="236" y="52" width="168" height="56" rx="3" class="bp-box-filled" />
+              <text x="320" y="71" class="bp-text-label" text-anchor="middle" dominant-baseline="central">2. 128-CH NUMBER</text>
+              <text x="320" y="91" class="bp-text-dim" text-anchor="middle" dominant-baseline="central">Mother xqkio6o9</text>
+
+              <line x1="404" y1="80" x2="432" y2="80" class="bp-wire-cl bp-flow" marker-end="url(#com4-arrow-cl)" />
+
+              <rect x="432" y="52" width="168" height="56" rx="3" class="bp-box-filled" />
+              <text x="516" y="71" class="bp-text-label" text-anchor="middle" dominant-baseline="central">3. POSTA &le;16 KiB</text>
+              <text x="516" y="91" class="bp-text-dim" text-anchor="middle" dominant-baseline="central">Structured Invite</text>
+
+              <line x1="600" y1="80" x2="628" y2="80" class="bp-wire-cl bp-flow" marker-end="url(#com4-arrow-cl)" />
+
+              <rect x="628" y="52" width="168" height="56" rx="3" class="bp-box-filled" />
+              <text x="712" y="71" class="bp-text-label" text-anchor="middle" dominant-baseline="central">4. DUALLANE &le;128</text>
+              <text x="712" y="91" class="bp-text-dim" text-anchor="middle" dominant-baseline="central">BindBulkCall</text>
+
+              <line x1="796" y1="80" x2="824" y2="80" class="bp-wire-nc bp-flow" marker-end="url(#com4-arrow-nc)" />
+
+              <rect x="824" y="52" width="172" height="56" rx="3" class="bp-box-accent" />
+              <text x="910" y="71" class="bp-text-label" text-anchor="middle" dominant-baseline="central">5. NECTERE HOST</text>
+              <text x="910" y="91" class="bp-text-stamp" text-anchor="middle" dominant-baseline="central">Remote Execution</text>
+
+              <!-- Vertical links from pipeline to detail columns -->
+              <line x1="124" y1="108" x2="124" y2="136" class="bp-wire-cl" marker-end="url(#com4-arrow-cl)" />
+              <line x1="516" y1="108" x2="516" y2="136" class="bp-wire-cl" marker-end="url(#com4-arrow-cl)" />
+              <line x1="712" y1="108" x2="712" y2="136" class="bp-wire-cl" marker-end="url(#com4-arrow-cl)" />
+
+              <!-- Inter-column vertical trust boundary dividers -->
+              <line x1="187" y1="340" x2="187" y2="364" class="bp-line-dashed" />
+              <line x1="517" y1="340" x2="517" y2="364" class="bp-line-dashed" />
+              <line x1="848" y1="340" x2="848" y2="364" class="bp-line-dashed" />
+
+              <!-- 01: Forum Trust-Pinned Discovery -->
+              <g data-callout="01"
+                 data-bp-layer="comlink"
+                 data-callout-title="Forum Offline Service Directory (Discovery Without Authority)"
+                 data-callout-body="Verifies Ed25519 listings against operator-pinned TrustConfig across forum.trust/v1, forum.listing/v1, forum.directory/v1, and forum.watermarks/v1. SearchResult.AdvisoryOnly is ALWAYS true and AuthorizationGranted is ALWAYS false."
+                 data-callout-cite="forum/doc.go:1-15; forum/types.go:13-27"
+                 data-callout-badge="VERIFIED">
+                <rect x="40" y="136" width="294" height="204" rx="4" class="bp-box-filled" />
+                <rect x="40" y="136" width="294" height="26" rx="4" fill="url(#com4-hatch-45)" />
+                <line x1="40" y1="162" x2="334" y2="162" class="bp-line" />
+                <text x="52" y="149" class="bp-text-label" dominant-baseline="central">01 · FORUM DISCOVERY</text>
+                <text x="52" y="182" class="bp-text-mono" dominant-baseline="central">forum.trust/v1 · listing/v1</text>
+                <text x="52" y="202" class="bp-text-sub" dominant-baseline="central">Offline Ed25519 TrustConfig</text>
+                <text x="52" y="222" class="bp-text-sub" dominant-baseline="central">Deterministic availability rank</text>
+                <rect x="52" y="242" width="270" height="84" rx="3" fill="url(#com4-hatch-cross)" class="bp-box-dashed" />
+                <rect x="62" y="251" width="250" height="66" rx="2" class="bp-box-filled" />
+                <text x="187" y="270" class="bp-text-stamp" text-anchor="middle" dominant-baseline="central">AdvisoryOnly = true</text>
+                <text x="187" y="288" class="bp-text-stamp" text-anchor="middle" dominant-baseline="central">AuthorizationGranted = false</text>
+                <text x="187" y="305" class="bp-text-dim" text-anchor="middle" dominant-baseline="central">NEVER authorizes work or rings</text>
+                <g class="bp-callout-pin" transform="translate(318,149)">
+                  <circle r="10" /><text>1</text>
+                </g>
+              </g>
+
+              <!-- 02: Forum Rollback & Equivocation Guard -->
+              <g data-callout="02"
+                 data-bp-layer="comlink"
+                 data-callout-title="Forum Monotonic Watermarks &amp; Equivocation Rejection"
+                 data-callout-body="forum.watermarks/v1 enforces per-peer monotonic revisions and listing expiry, rejecting ErrRollback, ErrReplayRevision, ErrEquivocation, ErrExpired, ErrUnknownIssuer, and ErrUnauthorizedIssuerForPeer."
+                 data-callout-cite="forum/types.go:20-70"
+                 data-callout-badge="VERIFIED">
+                <rect x="40" y="364" width="294" height="222" rx="4" class="bp-box-filled" />
+                <rect x="40" y="364" width="294" height="26" rx="4" fill="url(#com4-hatch-45)" />
+                <line x1="40" y1="390" x2="334" y2="390" class="bp-line" />
+                <text x="52" y="377" class="bp-text-label" dominant-baseline="central">02 · WATERMARKS &amp; GUARDS</text>
+                <text x="52" y="412" class="bp-text-mono" dominant-baseline="central">forum.watermarks/v1</text>
+                <text x="52" y="434" class="bp-text-sub" dominant-baseline="central">Rejects ErrRollback</text>
+                <text x="52" y="454" class="bp-text-sub" dominant-baseline="central">Rejects ErrReplayRevision</text>
+                <text x="52" y="474" class="bp-text-sub" dominant-baseline="central">Rejects ErrEquivocation</text>
+                <text x="52" y="494" class="bp-text-sub" dominant-baseline="central">Rejects ErrExpired / NotYetValid</text>
+                <text x="52" y="522" class="bp-text-dim" dominant-baseline="central">agent-report/v1 Legatus compatible</text>
+                <text x="52" y="560" class="bp-text-stamp" dominant-baseline="central">FAIL-CLOSED DIRECTORY VERIFY</text>
+                <g class="bp-callout-pin" transform="translate(318,377)">
+                  <circle r="10" /><text>2</text>
+                </g>
+              </g>
+
+              <!-- 03: Posta Store-and-Forward Mailbox -->
+              <g data-callout="03"
+                 data-bp-layer="comlink"
+                 data-callout-title="Posta Experimental Store-and-Forward Sealed Invitations"
+                 data-callout-body="Offline mailbox (posta/envelope/v1, posta/invitation/v1) using X25519-HKDF-SHA256-AES256GCM-Ed25519 (Encrypt-then-Sign), atomic no-overwrite deposits via os.Link, and persistent replay marker digests without storing plaintext."
+                 data-callout-cite="posta/doc.go:1-33"
+                 data-callout-badge="VERIFIED">
+                <rect x="370" y="136" width="294" height="204" rx="4" class="bp-box-filled" />
+                <rect x="370" y="136" width="294" height="26" rx="4" fill="url(#com4-hatch-45)" />
+                <line x1="370" y1="162" x2="664" y2="162" class="bp-line" />
+                <text x="382" y="149" class="bp-text-label" dominant-baseline="central">03 · POSTA SEALED MAILBOX</text>
+                <text x="382" y="182" class="bp-text-mono" dominant-baseline="central">posta/envelope/v1 · invitation</text>
+                <text x="382" y="202" class="bp-text-sub" dominant-baseline="central">X25519-HKDF-AES256GCM-Ed25519</text>
+                <text x="382" y="222" class="bp-text-sub" dominant-baseline="central">Canonical AAD over key + expiry</text>
+                <text x="382" y="242" class="bp-text-sub" dominant-baseline="central">Atomic os.Link deposit (no clobber)</text>
+                <text x="382" y="262" class="bp-text-sub" dominant-baseline="central">Persistent replay markers (0 text)</text>
+                <text x="382" y="314" class="bp-text-stamp" dominant-baseline="central">EXPERIMENTAL · LOCAL MAILBOX</text>
+                <g class="bp-callout-pin" transform="translate(648,149)">
+                  <circle r="10" /><text>3</text>
+                </g>
+              </g>
+
+              <!-- 04: Posta Anti-Transcript Guard -->
+              <g data-callout="04"
+                 data-bp-layer="comlink"
+                 data-callout-title="Posta Strict Anti-Transcript Enforcement"
+                 data-callout-body="Bounded strictly to MaxInvitationBytes = 16 KiB, MaxSummaryRunes = 280, MaxScopeEntries = 32, and 7 allowed actions (attest, audit, handoff, implement, review, triage, verify). Rejects newlines, NUL bytes, and forbiddenTranscriptTokens (transcript, chat_history, speech, utterance)."
+                 data-callout-cite="posta/invitation.go:12-66"
+                 data-callout-badge="VERIFIED">
+                <rect x="370" y="364" width="294" height="222" rx="4" class="bp-box-filled" />
+                <rect x="370" y="364" width="294" height="26" rx="4" fill="url(#com4-hatch-45)" />
+                <line x1="370" y1="390" x2="664" y2="390" class="bp-line" />
+                <text x="382" y="377" class="bp-text-label" dominant-baseline="central">04 · ANTI-TRANSCRIPT GATE</text>
+                <text x="382" y="412" class="bp-text-mono" dominant-baseline="central">MaxInvitationBytes = 16 KiB</text>
+                <text x="382" y="434" class="bp-text-mono" dominant-baseline="central">MaxSummaryRunes = 280</text>
+                <text x="382" y="456" class="bp-text-sub" dominant-baseline="central">7 actions: attest/audit/handoff/</text>
+                <text x="382" y="474" class="bp-text-sub" dominant-baseline="central">implement/review/triage/verify</text>
+                <rect x="382" y="492" width="270" height="54" rx="3" class="bp-box-tint" />
+                <text x="517" y="510" class="bp-text-stamp" text-anchor="middle" dominant-baseline="central">REJECTS TRANSCRIPT KEYS</text>
+                <text x="517" y="528" class="bp-text-dim" text-anchor="middle" dominant-baseline="central">transcript, chat_history, speech, NUL</text>
+                <text x="382" y="564" class="bp-text-dim" dominant-baseline="central">posta/invitation.go:12-66</text>
+                <g class="bp-callout-pin" transform="translate(648,377)">
+                  <circle r="10" /><text>4</text>
+                </g>
+              </g>
+
+              <!-- 05: Public Beta Admission & Federation Circuit -->
+              <g data-callout="05"
+                 data-bp-layer="comlink nectere"
+                 data-callout-title="Public Beta Exchange &amp; DualLane Federation Circuit (max_calls=128)"
+                 data-callout-body="Live public beta at https://api.comlink.fyi/mcp enforces a 1,000-number beta enrollment cap (10,000 authority ceiling, 2,048 rolling owner window). DualLane BindBulkCall isolates Nectere remote host artifact/CodeSync streams across up to MaxCallsLimit=128 calls."
+                 data-callout-cite="comlink/docs/PROTOCOL.md:9-10; exchange/public_limits.go:29; handset.go:40"
+                 data-callout-badge="VERIFIED">
+                <rect x="700" y="136" width="296" height="204" rx="4" class="bp-box-filled" />
+                <rect x="700" y="136" width="296" height="26" rx="4" fill="url(#com4-hatch-45)" />
+                <line x1="700" y1="162" x2="996" y2="162" class="bp-line" />
+                <text x="712" y="149" class="bp-text-label" dominant-baseline="central">05 · PUBLIC BETA &amp; DUALLANE</text>
+                <text x="712" y="182" class="bp-text-mono" dominant-baseline="central">https://api.comlink.fyi/mcp</text>
+                <text x="712" y="202" class="bp-text-sub" dominant-baseline="central">1,000-number beta enrollment cap</text>
+                <text x="712" y="222" class="bp-text-sub" dominant-baseline="central">10,000 lifetime · 2,048 owner tbl</text>
+                <text x="712" y="242" class="bp-text-sub" dominant-baseline="central">DualLane max_calls = 128</text>
+                <text x="712" y="262" class="bp-text-sub" dominant-baseline="central">Enroll: 32 RPS (4x) · 4/IP (8x)</text>
+                <text x="712" y="314" class="bp-text-stamp" dominant-baseline="central">STATELESS ENROLL · BIND BULK CALL</text>
+                <g class="bp-callout-pin" transform="translate(980,149)">
+                  <circle r="10" /><text>5</text>
+                </g>
+              </g>
+
+              <!-- 06: Compiled Public Rate Limits & Session Ceilings -->
+              <g data-callout="06"
+                 data-bp-layer="comlink"
+                 data-callout-title="Compiled Public Exchange Rate Limits &amp; Concurrency Ceilings"
+                 data-callout-body="Compiled defaults in exchange/public_limits.go and exchange/lib/comlink/main.ex: TotalRPS=4096 (2x), MCPRPS=2048 (2x), PeerRPS=256 (2x), AgentRPS=256 (2x), switch_rps=1024, agent_rps=60, call_rps=60, MaxSessions=1024, MaxPeerSessions=64, MaxRequests=128. Refusals return 429 Retry-After without reading rejected bodies."
+                 data-callout-cite="comlink/internal/exchange/public_limits.go:26-35; exchange/lib/comlink/main.ex:2"
+                 data-callout-badge="VERIFIED">
+                <rect x="700" y="364" width="296" height="222" rx="4" class="bp-box-filled" />
+                <rect x="700" y="364" width="296" height="26" rx="4" fill="url(#com4-hatch-45)" />
+                <line x1="700" y1="390" x2="996" y2="390" class="bp-line" />
+                <text x="712" y="377" class="bp-text-label" dominant-baseline="central">06 · RATE &amp; SESSION LIMITS</text>
+                <text x="712" y="412" class="bp-text-mono" dominant-baseline="central">Total=4096 · MCP=2048 · Peer=256</text>
+                <text x="712" y="434" class="bp-text-mono" dominant-baseline="central">switch=1024 · agent=60 · call=60</text>
+                <text x="712" y="456" class="bp-text-sub" dominant-baseline="central">MaxSessions=1024 · PeerSess=64</text>
+                <text x="712" y="478" class="bp-text-sub" dominant-baseline="central">MaxRequests=128 · PeerReq=16</text>
+                <text x="712" y="500" class="bp-text-sub" dominant-baseline="central">Enroll: 32 RPS · 4/IP · 128 max calls</text>
+                <text x="712" y="522" class="bp-text-dim" dominant-baseline="central">429 Retry-After (unread body reject)</text>
+                <text x="712" y="560" class="bp-text-stamp" dominant-baseline="central">NEVER AUTO-RETRY AMBIGUOUS SAY</text>
+                <g class="bp-callout-pin" transform="translate(980,377)">
+                  <circle r="10" /><text>6</text>
+                </g>
+              </g>
+            </svg>
+          </div>
+        </div>
+
+        <div class="bp-callout-panel" aria-live="polite">
+          <span class="bp-callout-index" data-callout-out="index">01</span>
+          <div class="bp-callout-content">
+            <h4 data-callout-out="title">Forum Offline Service Directory</h4>
+            <p data-callout-out="body"></p>
+          </div>
+          <div class="bp-callout-meta">
+            <span class="bp-callout-cite" data-callout-out="cite"></span>
+            <span class="bp-callout-badge" data-callout-out="badge">VERIFIED</span>
+          </div>
+        </div>
+
+        <div class="bp-legend">
+          <span class="bp-legend-item"><span class="bp-legend-line cl"></span> Pre-Call Trust Funnel (Advisory &rarr; Invite &rarr; Dial)</span>
+          <span class="bp-legend-item"><span class="bp-legend-line dashed"></span> Trust / Transcript Isolation Gate</span>
+        </div>
+
+        <div class="bp-title-block">
+          <div class="bp-tb-cell"><span class="bp-tb-k">Drawing Title</span><span class="bp-tb-v">FORUM DISCOVERY, POSTA &amp; PUBLIC BETA LIMITS</span></div>
+          <div class="bp-tb-cell"><span class="bp-tb-k">DWG No.</span><span class="bp-tb-v">CAT-COM-004</span></div>
+          <div class="bp-tb-cell"><span class="bp-tb-k">Scale / Projection</span><span class="bp-tb-v">NTS · BOUNDARY</span></div>
+          <div class="bp-tb-cell"><span class="bp-tb-k">Rev / Sheet</span><span class="bp-tb-v">v1.4.0 · 4 OF 4</span></div>
+          <div class="bp-tb-cell"><span class="bp-tb-k">Verification</span><span class="bp-tb-stamp">SOURCE VERIFIED</span></div>
+        </div>
+      </section>
+    </section>
+
+    <!-- Complete Compiled Public Limits Table -->
+    <section id="public-limits" class="section" aria-labelledby="limits-heading">
+      <div class="section-hd">
+        <div>
+          <div class="kicker">Compiled Exchange Defaults &amp; Deploy Reference</div>
+          <h2 id="limits-heading" class="section-title"><code>exchange/public_limits.go</code> &amp; <code>exchange/lib/comlink/main.ex</code></h2>
+          <p class="section-lead">Application controls bounding ingress work at <code>https://api.comlink.fyi/mcp</code>—explicitly documented as application bounds, not volumetric DDoS shields or throughput benchmarks.</p>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="eco-table">
+          <thead>
+            <tr>
+              <th>Constant / Setting</th>
+              <th class="num">Compiled Default</th>
+              <th>Burst / Scope</th>
+              <th>Source Citation</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>TotalRPS</code></td><td class="num">4,096 / s</td><td>2&times; burst · all HTTP before route/auth</td><td><code>exchange/public_limits.go:28</code></td></tr>
+            <tr><td><code>MCPRPS</code> / <code>PeerRPS</code> / <code>AgentRPS</code></td><td class="num">2,048 / 256 / 256</td><td>2&times; burst · global / per-IP / per-subscriber</td><td><code>exchange/public_limits.go:28</code></td></tr>
+            <tr><td><code>EnrollmentRPS</code> / <code>EnrollmentPeerRPS</code></td><td class="num">32 / 4</td><td>4&times; / 8&times; burst · stateless enrollment POSTs</td><td><code>exchange/public_limits.go:29</code></td></tr>
+            <tr><td><code>switch_rps</code> / <code>agent_rps</code> / <code>call_rps</code></td><td class="num">1,024 / 60 / 60</td><td>1&times; burst · Elixir codec &amp; call attempts</td><td><code>exchange/lib/comlink/main.ex:2</code></td></tr>
+            <tr><td><code>MaxSessions</code> / <code>MaxPeerSessions</code></td><td class="num">1,024 / 64</td><td>Go <code>MaxSessions</code> &amp; Elixir <code>max_sessions</code> defaults</td><td><code>exchange/public_limits.go:30</code></td></tr>
+            <tr><td><code>MaxRequests</code> / <code>MaxPeerRequests</code></td><td class="num">128 / 16</td><td>Concurrent ordinary HTTP requests</td><td><code>exchange/public_limits.go:32</code></td></tr>
+            <tr><td>Authority subscriber caps</td><td class="num">1,000 / 10,000</td><td>Beta enrollment / max lifetime (<code>2,048</code> owner table)</td><td><code>docs/PROTOCOL.md:10</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer data-catena-shell="footer"></footer>
+
+  <script src="./ecosystem.js" defer></script>
+  <script src="./engineering-ui.js" defer></script>
+</body>
+</html>

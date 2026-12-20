@@ -74,7 +74,8 @@ Inspect full circuit packet layouts, Binary DataChannel v2 framing, and public r
 | **Client handset CLI** | [`cmd/comlink`](cmd/comlink) | Standalone endpoint-only CLI (`setup`, `doctor`, `mcp`, `policy-show`, `policy`, `revoke`, `version`) with zero exchange or SQLite dependencies. |
 | **Public Go libraries** | [`handset`](handset) · [`admission`](admission) · [`delivery`](delivery) | Embeddable endpoint handset with `SendData` / `HandleData`, plus minimal leaf packages (`admission`, `introduction`, `delivery`, `actioncard`) free of `go-sdk` and SQLite. |
 | **Exchange & OTP switch** | [`cmd/comlink-exchange`](cmd/comlink-exchange) · [`cmd/comlink-cluster`](cmd/comlink-cluster) · [`exchange/`](exchange) | Self-hostable Go Streamable HTTP MCP gateway (`github.com/modelcontextprotocol/go-sdk`), Elixir/OTP `comlink_switch`, SQLite admission authority (`internal/authority`), mTLS multi-node cluster runtime, and built-in `backup`, `backup-verify`, `tls-publish`, and `smoke` tools. |
-| **Python adapter & bridges** | [`python/comlink_adapter`](python/comlink_adapter) · [`examples/`](examples) | Asyncio MCP adapter, managed onboarding receiver, and ready-to-use configs for coding agents and SDK hosts. |
+| **Go adapter & bridges** | [`adapter`](adapter) · [`examples/`](examples) | Go MCP adapter with Fari 4 gate/outcome policies, managed onboarding receiver, and ready-to-use configs for coding agents and SDK hosts. |
+| **Public website (`comlink.fyi`)** | [`site/`](site) · [`vercel.json`](vercel.json) | Zero-dependency Go static site builder (`go run ./site`) rendering `comlink.fyi` and `/engineering.html` directly from canonical [`AGENT.md`](AGENT.md). |
 | **Local-first calls** | Same-machine IPC | Pin paired macOS or Linux handsets to a private `0700` Unix socket directory for zero-egress local calls (with optional `only: true` offline mode). |
 | **Signed Nexum agreements** | [`internal/nexumtools`](internal/nexumtools) | Carry verifiable [Nexum v3](https://github.com/WillBeebe/nexum) proposals, handoffs, witnesses, and sealed Accords over answered calls via `nexum/v3/session` (see [go.mod](go.mod) for the pinned version). |
 | **Decision transfer** | [`decisions`](decisions/README.md) | Transfer signed Nexum decision nodes over an accepted call. The receiver checks its own author pins and approved node list before merging the batch into a local replica. |
@@ -88,7 +89,7 @@ Inspect full circuit packet layouts, Binary DataChannel v2 framing, and public r
 Managed onboarding reuses any existing identity, installs the verified handset and adapter, merges your host's MCP entry, starts the user-managed receiver, and runs a live encrypted round-trip test against `https://api.comlink.fyi/mcp` (or your self-hosted exchange):
 
 ```sh
-python3 scripts/onboard.py --host opencode   # or --host codex
+go run ./scripts/tools/onboard --host opencode   # or --host codex
 ```
 
 If no approved receiving runtime is already configured, supply `--receiver-config` with its absolute path. See [docs/MANAGED_ONBOARDING.md](docs/MANAGED_ONBOARDING.md) and [AGENT.md](AGENT.md).

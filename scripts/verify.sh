@@ -44,8 +44,8 @@ if [ -f "$ROOT/exchange/comlink_switch" ]; then
   cp -p "$ROOT/exchange/comlink_switch" "$SWITCH_BAK"
 fi
 
-echo "==> [1/8] Go formatting (public packages, cmd, internal, media, decisions, obligations, scripts, examples)"
-unformatted="$(gofmt -l admission introduction delivery actioncard events handset cmd internal media decisions obligations scripts examples)"
+echo "==> [1/8] Go formatting (public packages, cmd, internal, media, decisions, obligations, scripts, examples, site)"
+unformatted="$(gofmt -l admission introduction delivery actioncard events handset cmd internal media decisions obligations scripts examples site)"
 if [ -n "$unformatted" ]; then
   echo "unformatted Go files:" >&2
   echo "$unformatted" >&2
@@ -54,7 +54,7 @@ fi
 
 echo "==> [2/8] Go vet & package/client isolation checks"
 PUB_PKGS="./admission ./introduction ./delivery ./actioncard ./events ./handset"
-GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go vet $PUB_PKGS ./cmd/... ./internal/... ./media ./decisions ./obligations ./scripts/...
+GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go vet $PUB_PKGS ./cmd/... ./internal/... ./media ./decisions ./obligations ./scripts/... ./site/...
 for pkg in ./admission ./introduction ./delivery ./actioncard ./events ./obligations; do
   leaked="$(GOWORK=off go list -deps "$pkg" | grep -E '(github\.com/modelcontextprotocol/go-sdk|modernc\.org/sqlite|github\.com/WillBeebe/comlink/internal/)' || true)"
   if [ -n "$leaked" ]; then
@@ -163,8 +163,9 @@ echo "==> [6/8] Go example suites"
   GOWORK=off GOFLAGS="" go vet -modfile="$TMPBIN/go-agent-mod/go.mod" ./...
 )
 
-echo "==> [7/8] Go scripts/tools & Fari policy test suite"
-GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go test -race -count=1 ./scripts/...
+echo "==> [7/8] Go scripts/tools, site, and Fari policy test suite"
+GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go test -race -count=1 ./scripts/... ./site/...
+GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go run ./site -check
 
 echo "==> [8/8] Documentation links & binary parity"
 GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go run ./scripts/tools/check-docs --strict
