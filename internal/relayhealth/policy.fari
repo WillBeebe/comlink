@@ -1,0 +1,28 @@
+fari 4
+# Comlink metadata-only advisory relay health switching, shift, renewal, and recall policy.
+# Mirrors memoria/routing/policy.fari boundaries without mutating Comlink authority.
+
+type Window = Range<0,32>
+type Recent16 = Range<0,16>
+type Debt = Range<0,20>
+type ProbeBudget = Range<0,12>
+
+export refrain switch_relay(matched: Bool, lead: Window, margin: Window, zero_text: Bool) -> Bool ! {}
+    return zero_text and matched and margin > 0 and lead >= margin
+end
+
+export refrain observe_allowed(valid_relay: Bool, valid_outcome: Bool, zero_text: Bool) -> Bool ! {}
+    return valid_relay and valid_outcome and zero_text
+end
+
+export refrain shift_detected(full_recent: Bool, drop: Recent16, threshold: Recent16) -> Bool ! {}
+    return full_recent and threshold > 0 and drop >= threshold
+end
+
+export refrain renewal_alarm(debt: Debt) -> Bool ! {}
+    return debt >= 18
+end
+
+export refrain recall_probe_allowed(cooldown_ready: Bool, remaining: ProbeBudget, zero_text: Bool) -> Bool ! {}
+    return zero_text and cooldown_ready and remaining > 0
+end
