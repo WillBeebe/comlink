@@ -5,33 +5,517 @@ on:
     branches: ["main"]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: false
+      skip_macos:
+        type: boolean
+        required: false
+        default: false
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ inputs.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOWORK: "off"
 
 jobs:
   macos:
+    if: ${{ github.event_name != 'workflow_call' || !inputs.skip_macos }}
     uses: ./.github/workflows/macos.yml
-  verify:
+    permissions:
+      contents: read
+    with:
+      ref: ${{ inputs.ref }}
+
+  static-and-isolation:
+    name: Static checks, isolation & scripts/site
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
+      - name: Validate requested ref
+        if: ${{ inputs.ref != '' }}
+        shell: bash
+        env:
+          TARGET_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TARGET_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$TARGET_REF" == *".."* ]] || [[ "$TARGET_REF" == -* ]]; then
+            echo "invalid ref: $TARGET_REF" >&2
+            exit 1
+          fi
+
       - name: Checkout comlink
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          fetch-depth: 0 # Include the previous client tag for interop.
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
 
       - name: Setup Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+
+      - name: Verify modules, formatting, vet, isolation, cmd builds & shard completeness
+        shell: bash
+        run: |
+          set -euo pipefail
+          go mod verify
+
+          unformatted="$(gofmt -l adapter admission introduction delivery actioncard events handset cmd internal media decisions obligations scripts examples site)"
+          if [ -n "$unformatted" ]; then
+            echo "unformatted Go files:" >&2
+            echo "$unformatted" >&2
+            exit 1
+          fi
+
+          PUB_PKGS="./admission ./introduction ./delivery ./actioncard ./events ./handset"
+          go vet -mod=readonly $PUB_PKGS ./adapter/... ./cmd/... ./internal/... ./media ./decisions ./obligations ./scripts/... ./site/...
+
+          for pkg in ./admission ./introduction ./delivery ./actioncard ./events ./obligations; do
+            leaked="$(go list -mod=readonly -deps "$pkg" | grep -E '(github\.com/modelcontextprotocol/go-sdk|modernc\.org/sqlite|github\.com/WillBeebe/comlink/internal/)' || true)"
+            if [ -n "$leaked" ]; then
+              echo "$pkg isolation violated by:" >&2
+              echo "$leaked" >&2
+              exit 1
+            fi
+          done
+
+          leaked_handset="$(go list -mod=readonly -deps ./handset | grep -E '(modernc\.org/sqlite|github\.com/WillBeebe/comlink/internal/(authority|exchange|cluster|ownership|hottls|mothers|nexumtools|handsetmcp)|github\.com/WillBeebe/nexum/v3/session|github\.com/WillBeebe/nexum/v3/adapter)' || true)"
+          if [ -n "$leaked_handset" ]; then
+            echo "./handset isolation violated by:" >&2
+            echo "$leaked_handset" >&2
+            exit 1
+          fi
+
+          leaked_cmd="$(go list -mod=readonly -deps ./cmd/comlink | grep -E '(modernc\.org/sqlite|github\.com/WillBeebe/comlink/internal/(authority|exchange|cluster|ownership|hottls|mothers))' || true)"
+          if [ -n "$leaked_cmd" ]; then
+            echo "cmd/comlink client isolation violated by:" >&2
+            echo "$leaked_cmd" >&2
+            exit 1
+          fi
+
+          tmpbin="$(mktemp -d)"
+          trap 'rm -rf "$tmpbin"' EXIT
+          for bin in comlink comlink-exchange comlink-cluster comlink-bank comlink-shard-soak; do
+            go build -mod=readonly -o "$tmpbin/$bin" "./cmd/$bin"
+          done
+
+          # Fail closed if any non-scripts/site package adds BEAM/interop tests outside the beam-interop shard set.
+          go list -race -mod=readonly ./... > "$tmpbin/all-pkgs-raw.txt"
+          LC_ALL=C sort -u "$tmpbin/all-pkgs-raw.txt" > "$tmpbin/all-pkgs.txt"
+          beam_re='^github\.com/WillBeebe/comlink/(cmd/comlink-exchange|handset|internal/cluster|internal/exchange|internal/handsetmcp|internal/nexumtools)$'
+          for expected_beam in \
+            github.com/WillBeebe/comlink/cmd/comlink-exchange \
+            github.com/WillBeebe/comlink/handset \
+            github.com/WillBeebe/comlink/internal/cluster \
+            github.com/WillBeebe/comlink/internal/exchange \
+            github.com/WillBeebe/comlink/internal/handsetmcp \
+            github.com/WillBeebe/comlink/internal/nexumtools; do
+            if ! grep -Fxq "$expected_beam" "$tmpbin/all-pkgs.txt"; then
+              echo "missing expected BEAM/interop package in module: $expected_beam" >&2
+              exit 1
+            fi
+          done
+          non_beam_pkgs="$tmpbin/non-beam-pkgs.txt"
+          grep -Ev '^github\.com/WillBeebe/comlink/(scripts(/.*)?|site(/.*)?)$' "$tmpbin/all-pkgs.txt" \
+            | grep -Ev "$beam_re" > "$non_beam_pkgs"
+          if [ ! -s "$non_beam_pkgs" ]; then
+            echo "unexpectedly empty non-BEAM package list" >&2
+            exit 1
+          fi
+          while IFS= read -r pkg; do
+            dir="${pkg#github.com/WillBeebe/comlink/}"
+            if grep -Eq 'COMLINK_(TEST_SWITCH|TEST_CODEC|INTEROP_V3_BIN|INTEROP_PREV_BIN)' "$dir"/*_test.go 2>/dev/null; then
+              echo "package $pkg references BEAM/interop env vars but is not in go-race-beam-interop" >&2
+              exit 1
+            fi
+          done < "$non_beam_pkgs"
+
+      - name: Run scripts/site -race tests, site -check & check-docs --strict
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -mod=readonly -race -count=1 ./scripts/... ./site/...
+          go run -mod=readonly ./site -check
+          go run -mod=readonly ./scripts/tools/check-docs --strict
+
+  elixir-switch:
+    name: Elixir/OTP switch ExUnit & escript
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Validate requested ref
+        if: ${{ inputs.ref != '' }}
+        shell: bash
+        env:
+          TARGET_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TARGET_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$TARGET_REF" == *".."* ]] || [[ "$TARGET_REF" == -* ]]; then
+            echo "invalid ref: $TARGET_REF" >&2
+            exit 1
+          fi
+
+      - name: Checkout comlink
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
 
       - name: Setup Elixir & Erlang/OTP
-        uses: erlef/setup-beam@v1
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
         with:
           otp-version: "27.3"
           elixir-version: "1.18.3"
 
-      - name: Run full verification gate
+      - name: Build comlink-exchange, run mix test --trace & build escript
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmpbin="$(mktemp -d)"
+          trap 'rm -rf "$tmpbin"' EXIT
+          go build -mod=readonly -o "$tmpbin/comlink-exchange" ./cmd/comlink-exchange
+          (
+            cd exchange
+            COMLINK_TEST_CODEC="$tmpbin/comlink-exchange" mix test --trace
+            mix escript.build
+            test -x comlink_switch
+          )
+
+  go-race-pure:
+    name: Go -race pure (shard ${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - name: Validate requested ref
+        if: ${{ inputs.ref != '' }}
+        shell: bash
         env:
-          COMLINK_INTEROP_ENABLE: "1"
-        run: ./scripts/verify.sh
+          TARGET_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TARGET_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$TARGET_REF" == *".."* ]] || [[ "$TARGET_REF" == -* ]]; then
+            echo "invalid ref: $TARGET_REF" >&2
+            exit 1
+          fi
+
+      - name: Checkout comlink
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+
+      - name: Run non-BEAM Go -race shard
+        shell: bash
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: "4"
+        run: |
+          set -euo pipefail
+          tmpbin="$(mktemp -d)"
+          trap 'rm -rf "$tmpbin"' EXIT
+
+          all_pkgs_file="$tmpbin/all-pkgs.txt"
+          shard_pkgs_file="$tmpbin/shard-pkgs.txt"
+          go list -race -mod=readonly ./... > "$all_pkgs_file"
+          grep -Ev '^github\.com/WillBeebe/comlink/(scripts(/.*)?|site(/.*)?|cmd/comlink-exchange|handset|internal/cluster|internal/exchange|internal/handsetmcp|internal/nexumtools)$' "$all_pkgs_file" \
+            | LC_ALL=C sort \
+            | awk -v idx="$SHARD_INDEX" -v total="$SHARD_TOTAL" '(NR - 1) % total == idx' > "$shard_pkgs_file"
+          mapfile -t pkgs < "$shard_pkgs_file"
+          if [ "${#pkgs[@]}" -eq 0 ]; then
+            echo "empty go-race-pure shard $SHARD_INDEX/$SHARD_TOTAL" >&2
+            exit 1
+          fi
+          printf 'Shard %s/%s packages (%d):\n' "$SHARD_INDEX" "$SHARD_TOTAL" "${#pkgs[@]}"
+          printf '  %s\n' "${pkgs[@]}"
+
+          go_log="$tmpbin/go-test.log"
+
+          set +e
+          go test -mod=readonly -race -count=1 -v -timeout=10m "${pkgs[@]}" > "$go_log" 2>&1
+          go_rc=$?
+          set -e
+
+          grep -E '^(ok|\?|FAIL)' "$go_log" || true
+          skips="$(grep -E -- '--- SKIP:' "$go_log" || true)"
+          if [ -n "$skips" ]; then
+            echo "Skipped Go tests:"
+            echo "$skips" | sed 's/^/  /'
+          fi
+          if [ "$go_rc" -ne 0 ]; then
+            echo "Go test failure details:" >&2
+            grep -B2 -A25 -E -- '--- FAIL:|FAIL\t' "$go_log" >&2 || tail -n 80 "$go_log" >&2
+            exit "$go_rc"
+          fi
+
+  go-examples:
+    name: Go examples (public & local replace)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Validate requested ref
+        if: ${{ inputs.ref != '' }}
+        shell: bash
+        env:
+          TARGET_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TARGET_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$TARGET_REF" == *".."* ]] || [[ "$TARGET_REF" == -* ]]; then
+            echo "invalid ref: $TARGET_REF" >&2
+            exit 1
+          fi
+
+      - name: Checkout comlink
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+
+      - name: Test and vet examples and examples/go-agent
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$(pwd)"
+          tmpbin="$(mktemp -d)"
+          trap 'rm -rf "$tmpbin"' EXIT
+
+          (
+            cd "$ROOT/examples"
+            go test -mod=readonly -count=1 ./...
+            go vet -mod=readonly ./...
+          )
+
+          (
+            cd "$ROOT/examples/go-agent"
+            # Exercise the public pins as well as the local candidate below.
+            go test -mod=readonly -count=1 ./...
+            mkdir -p "$tmpbin/go-agent-mod"
+            cp go.mod "$tmpbin/go-agent-mod/go.mod"
+            [ -f go.sum ] && cp go.sum "$tmpbin/go-agent-mod/go.sum" || true
+            if [ -f "$ROOT/go.sum" ]; then
+              cat "$ROOT/go.sum" >> "$tmpbin/go-agent-mod/go.sum"
+            fi
+            GOFLAGS="" go mod edit -modfile="$tmpbin/go-agent-mod/go.mod" -replace="github.com/WillBeebe/comlink=$ROOT"
+            go test -mod=readonly -modfile="$tmpbin/go-agent-mod/go.mod" -count=1 ./...
+            go vet -mod=readonly -modfile="$tmpbin/go-agent-mod/go.mod" ./...
+          )
+
+  go-race-beam-interop:
+    name: Go -race BEAM & interop (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: exchange
+            packages: "github.com/WillBeebe/comlink/internal/exchange"
+            fetch_depth: 1
+            needs_interop: "0"
+          - name: handset-cluster-tools
+            packages: "github.com/WillBeebe/comlink/handset github.com/WillBeebe/comlink/internal/cluster github.com/WillBeebe/comlink/internal/nexumtools github.com/WillBeebe/comlink/cmd/comlink-exchange"
+            fetch_depth: 1
+            needs_interop: "0"
+          - name: interop
+            packages: "github.com/WillBeebe/comlink/internal/handsetmcp"
+            fetch_depth: 0
+            needs_interop: "1"
+    steps:
+      - name: Validate requested ref
+        if: ${{ inputs.ref != '' }}
+        shell: bash
+        env:
+          TARGET_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TARGET_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$TARGET_REF" == *".."* ]] || [[ "$TARGET_REF" == -* ]]; then
+            echo "invalid ref: $TARGET_REF" >&2
+            exit 1
+          fi
+
+      - name: Checkout comlink
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: ${{ matrix.fetch_depth }}
+          fetch-tags: ${{ matrix.fetch_depth == 0 }}
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+
+      - name: Setup Elixir & Erlang/OTP
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
+        with:
+          otp-version: "27.3"
+          elixir-version: "1.18.3"
+
+      - name: Run real-BEAM and cross-version/V3 interop Go -race tests
+        shell: bash
+        env:
+          SHARD_PACKAGES: ${{ matrix.packages }}
+          NEEDS_INTEROP: ${{ matrix.needs_interop }}
+        run: |
+          set -euo pipefail
+          tmpbin="$(mktemp -d)"
+          trap 'rm -rf "$tmpbin"' EXIT
+
+          # Build comlink-exchange codec and comlink_switch escript concurrently.
+          go build -mod=readonly -o "$tmpbin/comlink-exchange" ./cmd/comlink-exchange &
+          pid_codec=$!
+          (
+            cd exchange
+            mix escript.build
+            cp comlink_switch "$tmpbin/comlink_switch"
+          ) &
+          pid_switch=$!
+
+          interop_bin=""
+          v3_bin=""
+          if [ "$NEEDS_INTEROP" = "1" ]; then
+            go build -mod=readonly -o "$tmpbin/comlink" ./cmd/comlink &
+            pid_v3=$!
+            (
+              git rev-parse --verify -q refs/tags/v1.0.0 >/dev/null 2>&1 || {
+                echo "Required git tag v1.0.0 absent for cross-version interop" >&2
+                exit 1
+              }
+              mkdir -p "$tmpbin/v1.0.0-src"
+              git archive v1.0.0 | tar -x -C "$tmpbin/v1.0.0-src"
+              if ! (cd "$tmpbin/v1.0.0-src" && GOWORK=off GOPROXY=off GOFLAGS="-mod=readonly" go build -buildvcs=false -o "$tmpbin/comlink-v1.0.0" ./cmd/comlink) 2>"$tmpbin/interop-build.log"; then
+                if ! (cd "$tmpbin/v1.0.0-src" && GOWORK=off GOFLAGS="-mod=readonly" go build -buildvcs=false -o "$tmpbin/comlink-v1.0.0" ./cmd/comlink) 2>>"$tmpbin/interop-build.log"; then
+                  echo "Required v1.0.0 interop binary unavailable" >&2
+                  cat "$tmpbin/interop-build.log" >&2 || true
+                  exit 1
+                fi
+              fi
+            ) &
+            pid_prev=$!
+            wait "$pid_v3"
+            wait "$pid_prev"
+            v3_bin="$tmpbin/comlink"
+            interop_bin="$tmpbin/comlink-v1.0.0"
+            test -x "$v3_bin"
+            test -x "$interop_bin"
+          fi
+
+          wait "$pid_codec"
+          wait "$pid_switch"
+          test -x "$tmpbin/comlink-exchange"
+          test -x "$tmpbin/comlink_switch"
+
+          read -r -a pkgs <<< "$SHARD_PACKAGES"
+          if [ "${#pkgs[@]}" -eq 0 ]; then
+            echo "empty go-race-beam-interop shard package list" >&2
+            exit 1
+          fi
+
+          go_log="$tmpbin/go-test.log"
+          set +e
+          COMLINK_TEST_SWITCH="$tmpbin/comlink_switch" \
+          COMLINK_TEST_CODEC="$tmpbin/comlink-exchange" \
+          COMLINK_INTEROP_V3_BIN="$v3_bin" \
+          COMLINK_INTEROP_PREV_BIN="$interop_bin" \
+          COMLINK_INTEROP_ENABLE=0 \
+          go test -mod=readonly -race -count=1 -v -timeout=10m "${pkgs[@]}" > "$go_log" 2>&1
+          go_rc=$?
+          set -e
+
+          grep -E '^(ok|\?|FAIL)' "$go_log" || true
+          skips="$(grep -E -- '--- SKIP:' "$go_log" || true)"
+          if [ -n "$skips" ]; then
+            echo "Skipped Go tests:"
+            echo "$skips" | sed 's/^/  /'
+          fi
+          if [ "$go_rc" -ne 0 ]; then
+            echo "Go test failure details:" >&2
+            grep -B2 -A25 -E -- '--- FAIL:|FAIL\t' "$go_log" >&2 || tail -n 80 "$go_log" >&2
+            exit "$go_rc"
+          fi
+          if [ "$NEEDS_INTEROP" = "1" ]; then
+            grep -qE -- '--- PASS: TestCrossVersionInterop' "$go_log" || {
+              echo "TestCrossVersionInterop did not pass (unexpectedly skipped or missing)" >&2
+              exit 1
+            }
+            grep -qE -- '--- PASS: TestV3BinaryInterop' "$go_log" || {
+              echo "TestV3BinaryInterop did not pass (unexpectedly skipped or missing)" >&2
+              exit 1
+            }
+          fi
+
+  verify:
+    name: verify
+    if: always()
+    needs:
+      - static-and-isolation
+      - elixir-switch
+      - go-race-pure
+      - go-examples
+      - go-race-beam-interop
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      STATIC_AND_ISOLATION_RESULT: ${{ needs.static-and-isolation.result }}
+      ELIXIR_SWITCH_RESULT: ${{ needs.elixir-switch.result }}
+      GO_RACE_PURE_RESULT: ${{ needs.go-race-pure.result }}
+      GO_EXAMPLES_RESULT: ${{ needs.go-examples.result }}
+      GO_RACE_BEAM_INTEROP_RESULT: ${{ needs.go-race-beam-interop.result }}
+    steps:
+      - name: Verify all required CI jobs succeeded
+        shell: bash
+        run: |
+          set -euo pipefail
+          failed=0
+          for check in \
+            "static-and-isolation:${STATIC_AND_ISOLATION_RESULT}" \
+            "elixir-switch:${ELIXIR_SWITCH_RESULT}" \
+            "go-race-pure:${GO_RACE_PURE_RESULT}" \
+            "go-examples:${GO_EXAMPLES_RESULT}" \
+            "go-race-beam-interop:${GO_RACE_BEAM_INTEROP_RESULT}"; do
+            name="${check%%:*}"
+            result="${check#*:}"
+            echo "${name}: ${result}"
+            if [ "$result" != "success" ]; then
+              echo "::error::Required upstream CI job '${name}' did not succeed (result=${result})" >&2
+              failed=1
+            fi
+          done
+          exit "$failed"

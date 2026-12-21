@@ -10,105 +10,465 @@ on:
         required: true
         type: string
 
+permissions: {}
+
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+  cancel-in-progress: false
+
+env:
+  GOWORK: "off"
+
 jobs:
+  validate-tag:
+    name: Validate release tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      tag_name: ${{ steps.validate.outputs.tag_name }}
+      tag_ref: ${{ steps.validate.outputs.tag_ref }}
+    steps:
+      - name: Validate release tag format and canonical ref
+        id: validate
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG_NAME="$INPUT_TAG"
+          else
+            if [ "$GITHUB_REF_TYPE" != "tag" ] || [ "$GITHUB_REF" != "refs/tags/${GITHUB_REF_NAME}" ]; then
+              echo "push trigger requires an unambiguous tag ref (got type=${GITHUB_REF_TYPE} ref=${GITHUB_REF})" >&2
+              exit 1
+            fi
+            TAG_NAME="$GITHUB_REF_NAME"
+          fi
+          SEMVER_RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$'
+          if [[ ! "$TAG_NAME" =~ $SEMVER_RE ]]; then
+            echo "invalid release tag: '$TAG_NAME' (expected SemVer vMAJOR.MINOR.PATCH[-prerelease], no leading zeros, slashes, or spaces)" >&2
+            exit 1
+          fi
+          {
+            echo "tag_name=${TAG_NAME}"
+            echo "tag_ref=refs/tags/${TAG_NAME}"
+          } >> "$GITHUB_OUTPUT"
+
   macos:
+    needs: [validate-tag]
     uses: ./.github/workflows/macos.yml
     permissions:
       contents: read
     with:
-      ref: ${{ inputs.tag || github.ref }}
-  release:
-    needs: macos
-    runs-on: ubuntu-latest
+      ref: ${{ needs.validate-tag.outputs.tag_ref }}
+
+  verify:
+    needs: [validate-tag]
+    uses: ./.github/workflows/ci.yml
     permissions:
-      contents: write
+      contents: read
+    with:
+      ref: ${{ needs.validate-tag.outputs.tag_ref }}
+      skip_macos: true
+
+  build-client:
+    name: Build multi-platform client assets
+    needs: [validate-tag]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      tag_name: ${{ steps.build.outputs.tag_name }}
+      manifest_sha: ${{ steps.build.outputs.manifest_sha }}
     steps:
       - name: Checkout comlink
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ inputs.tag || github.ref }}
-          fetch-depth: 0
+          ref: ${{ needs.validate-tag.outputs.tag_ref }}
+          persist-credentials: false
 
       - name: Setup Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
 
+      - name: Build multi-platform client release assets
+        id: build
+        shell: bash
+        env:
+          TAG_NAME: ${{ needs.validate-tag.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          SEMVER_RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$'
+          if [[ ! "$TAG_NAME" =~ $SEMVER_RE ]]; then
+            echo "invalid release tag: $TAG_NAME" >&2
+            exit 1
+          fi
+          VERSION="${TAG_NAME#v}"
+          go run -mod=readonly ./scripts/tools/build --version "$VERSION" --out dist/client
+          (cd dist/client && sha256sum --check --strict SHA256SUMS)
+          MANIFEST_SHA="$(sha256sum dist/client/SHA256SUMS | awk '{print $1}')"
+          {
+            echo "tag_name=${TAG_NAME}"
+            echo "manifest_sha=${MANIFEST_SHA}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload client release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: client-release-assets
+          path: |
+            dist/client/comlink-linux-amd64
+            dist/client/comlink-linux-arm64
+            dist/client/comlink-darwin-amd64
+            dist/client/comlink-darwin-arm64
+            dist/client/release.json
+            dist/client/THIRD_PARTY_NOTICES.txt
+            dist/client/SHA256SUMS
+            dist/client/candidate-release-lock.json
+          if-no-files-found: error
+          retention-days: 1
+
+  build-server-go:
+    name: Build server Go binaries (${{ matrix.os }}/${{ matrix.arch }})
+    needs: [validate-tag]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, darwin]
+        arch: [amd64, arm64]
+    steps:
+      - name: Checkout comlink
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.validate-tag.outputs.tag_ref }}
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build exchange & cluster binaries
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+          TARGET_OS: ${{ matrix.os }}
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist-server
+          GOOS="$TARGET_OS" GOARCH="$TARGET_ARCH" go build \
+            -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
+            -o "dist-server/comlink-exchange-${TARGET_OS}-${TARGET_ARCH}" ./cmd/comlink-exchange &
+          pid_exchange=$!
+          GOOS="$TARGET_OS" GOARCH="$TARGET_ARCH" go build \
+            -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
+            -o "dist-server/comlink-cluster-${TARGET_OS}-${TARGET_ARCH}" ./cmd/comlink-cluster &
+          pid_cluster=$!
+          wait "$pid_exchange"
+          wait "$pid_cluster"
+          ls -lh dist-server
+
+      - name: Upload server Go binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-go-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist-server/
+          if-no-files-found: error
+          retention-days: 1
+
+  build-server-switch:
+    name: Build Elixir/OTP switch escript
+    needs: [validate-tag]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout comlink
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.validate-tag.outputs.tag_ref }}
+          persist-credentials: false
+
       - name: Setup Elixir & Erlang/OTP
-        uses: erlef/setup-beam@v1
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
         with:
           otp-version: "27.3"
           elixir-version: "1.18.3"
 
-      - name: Run full verification gate
-        env:
-          COMLINK_INTEROP_ENABLE: "1"
-        run: ./scripts/verify.sh
-
-      - name: Build multi-platform client release assets
-        env:
-          TAG_NAME: ${{ inputs.tag || github.ref_name }}
+      - name: Build production comlink_switch escript
+        shell: bash
         run: |
-          VERSION="${TAG_NAME#v}"
-          echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_ENV"
-          go run -mod=readonly ./scripts/tools/build --version "${VERSION}" --out "dist/${TAG_NAME}"
-          (cd "dist/${TAG_NAME}" && sha256sum --check SHA256SUMS)
-          MANIFEST_SHA="$(sha256sum "dist/${TAG_NAME}/SHA256SUMS" | awk '{print $1}')"
-          echo "MANIFEST_SHA=${MANIFEST_SHA}" >> "$GITHUB_ENV"
+          set -euo pipefail
+          mkdir -p dist-switch
+          (
+            cd exchange
+            MIX_ENV=prod mix escript.build
+            cp comlink_switch ../dist-switch/comlink_switch
+          )
+          ls -lh dist-switch
 
-      - name: Verify the staged installer and V3 handset before publishing
+      - name: Upload server switch escript
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-switch
+          path: dist-switch/comlink_switch
+          if-no-files-found: error
+          retention-days: 1
+
+  verify-client-stage:
+    name: Verify staged client installer & V3 handset
+    needs: [validate-tag, build-client]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout comlink
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.validate-tag.outputs.tag_ref }}
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+
+      - name: Download client release assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: client-release-assets
+          path: dist/client
+
+      - name: Verify SHA256SUMS, staged installer, and TestV3BinaryInterop -race
+        shell: bash
         env:
-          GOWORK: "off"
+          EXPECTED_MANIFEST_SHA: ${{ needs.build-client.outputs.manifest_sha }}
         run: |
+          set -euo pipefail
+          (cd dist/client && sha256sum --check --strict SHA256SUMS)
+          actual_manifest_sha="$(sha256sum dist/client/SHA256SUMS | awk '{print $1}')"
+          if [[ ! "$actual_manifest_sha" =~ ^[0-9a-f]{64}$ ]] || [[ "$actual_manifest_sha" != "$EXPECTED_MANIFEST_SHA" ]]; then
+            echo "client manifest SHA mismatch: expected=$EXPECTED_MANIFEST_SHA actual=$actual_manifest_sha" >&2
+            exit 1
+          fi
           stage="$(mktemp -d)"
           trap 'rm -rf "$stage"' EXIT
-          go run -mod=readonly ./scripts/tools/install --candidate "dist/${TAG_NAME}" \
-            --manifest-sha256 "${MANIFEST_SHA}" --install-home "$stage"
+          go run -mod=readonly ./scripts/tools/install --candidate dist/client \
+            --manifest-sha256 "$actual_manifest_sha" --install-home "$stage"
           COMLINK_INTEROP_V3_BIN="$stage/.local/bin/comlink" \
-            go test -mod=readonly -race -count=1 -run '^TestV3BinaryInterop$' ./internal/handsetmcp
+            go test -mod=readonly -race -count=1 -v -run '^TestV3BinaryInterop$' ./internal/handsetmcp
 
-      - name: Build multi-platform exchange & cluster server assets
-        env:
-          TAG_NAME: ${{ env.TAG_NAME }}
-          CGO_ENABLED: "0"
-          GOWORK: "off"
+  assemble-server-checksums:
+    name: Assemble and verify server checksums
+    needs: [build-server-go, build-server-switch]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      server_manifest_sha: ${{ steps.checksums.outputs.server_manifest_sha }}
+    steps:
+      - name: Download all server artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: server-*
+          merge-multiple: true
+          path: dist/server
+
+      - name: Generate and strictly verify SERVER_SHA256SUMS
+        id: checksums
+        shell: bash
         run: |
-          OUT="dist/${TAG_NAME}-server"
-          mkdir -p "${OUT}"
-          for os in linux darwin; do
-            for arch in amd64 arm64; do
-              for pkg in comlink-exchange comlink-cluster; do
-                GOOS="${os}" GOARCH="${arch}" go build \
-                  -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
-                  -o "${OUT}/${pkg}-${os}-${arch}" "./cmd/${pkg}"
-              done
-            done
+          set -euo pipefail
+          cd dist/server
+          expected=(
+            comlink-cluster-darwin-amd64
+            comlink-cluster-darwin-arm64
+            comlink-cluster-linux-amd64
+            comlink-cluster-linux-arm64
+            comlink-exchange-darwin-amd64
+            comlink-exchange-darwin-arm64
+            comlink-exchange-linux-amd64
+            comlink-exchange-linux-arm64
+            comlink_switch
+          )
+          for f in "${expected[@]}"; do
+            test -f "$f" || {
+              echo "missing expected server artifact: $f" >&2
+              exit 1
+            }
           done
-          (cd exchange && MIX_ENV=prod mix escript.build && cp comlink_switch "../${OUT}/comlink_switch")
-          (cd "${OUT}" && sha256sum comlink-exchange-* comlink-cluster-* comlink_switch > SERVER_SHA256SUMS)
-          (cd "${OUT}" && sha256sum --check SERVER_SHA256SUMS)
-          ls -lh "${OUT}"
+          actual_count="$(find . -maxdepth 1 -type f ! -name 'SERVER_SHA256SUMS' | wc -l)"
+          if [[ "$actual_count" -ne "${#expected[@]}" ]]; then
+            echo "unexpected server artifact count: got=$actual_count want=${#expected[@]}" >&2
+            ls -la
+            exit 1
+          fi
+          sha256sum "${expected[@]}" > SERVER_SHA256SUMS
+          sha256sum --check --strict SERVER_SHA256SUMS
+          server_manifest_sha="$(sha256sum SERVER_SHA256SUMS | awk '{print $1}')"
+          echo "server_manifest_sha=${server_manifest_sha}" >> "$GITHUB_OUTPUT"
+          ls -lh
+
+      - name: Upload assembled server release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-release-assets
+          path: dist/server/
+          if-no-files-found: error
+          retention-days: 1
+
+  release-gate:
+    name: Verify release gates
+    if: always()
+    needs:
+      - validate-tag
+      - macos
+      - verify
+      - build-client
+      - verify-client-stage
+      - build-server-go
+      - build-server-switch
+      - assemble-server-checksums
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      VALIDATE_TAG_RESULT: ${{ needs.validate-tag.result }}
+      MACOS_RESULT: ${{ needs.macos.result }}
+      VERIFY_RESULT: ${{ needs.verify.result }}
+      BUILD_CLIENT_RESULT: ${{ needs.build-client.result }}
+      VERIFY_CLIENT_STAGE_RESULT: ${{ needs.verify-client-stage.result }}
+      BUILD_SERVER_GO_RESULT: ${{ needs.build-server-go.result }}
+      BUILD_SERVER_SWITCH_RESULT: ${{ needs.build-server-switch.result }}
+      ASSEMBLE_SERVER_CHECKSUMS_RESULT: ${{ needs.assemble-server-checksums.result }}
+    steps:
+      - name: Verify every required release prerequisite succeeded
+        shell: bash
+        run: |
+          set -euo pipefail
+          failed=0
+          for check in \
+            "validate-tag:${VALIDATE_TAG_RESULT}" \
+            "macos:${MACOS_RESULT}" \
+            "verify:${VERIFY_RESULT}" \
+            "build-client:${BUILD_CLIENT_RESULT}" \
+            "verify-client-stage:${VERIFY_CLIENT_STAGE_RESULT}" \
+            "build-server-go:${BUILD_SERVER_GO_RESULT}" \
+            "build-server-switch:${BUILD_SERVER_SWITCH_RESULT}" \
+            "assemble-server-checksums:${ASSEMBLE_SERVER_CHECKSUMS_RESULT}"; do
+            name="${check%%:*}"
+            result="${check#*:}"
+            echo "${name}: ${result}"
+            if [ "$result" != "success" ]; then
+              echo "::error::Required upstream release job '${name}' did not succeed (result=${result})" >&2
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+  release:
+    name: Publish GitHub Release
+    needs:
+      - validate-tag
+      - macos
+      - verify
+      - build-client
+      - verify-client-stage
+      - assemble-server-checksums
+      - release-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+      cancel-in-progress: false
+    steps:
+      - name: Download client release assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: client-release-assets
+          path: dist/client
+
+      - name: Download server release assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server-release-assets
+          path: dist/server
+
+      - name: Strictly verify client & server checksums and manifest pins
+        id: verify
+        shell: bash
+        env:
+          VALIDATED_TAG_NAME: ${{ needs.validate-tag.outputs.tag_name }}
+          TAG_NAME: ${{ needs.build-client.outputs.tag_name }}
+          EXPECTED_MANIFEST_SHA: ${{ needs.build-client.outputs.manifest_sha }}
+          EXPECTED_SERVER_MANIFEST_SHA: ${{ needs.assemble-server-checksums.outputs.server_manifest_sha }}
+        run: |
+          set -euo pipefail
+          SEMVER_RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$'
+          if [[ ! "$TAG_NAME" =~ $SEMVER_RE ]] || [ "$TAG_NAME" != "$VALIDATED_TAG_NAME" ]; then
+            echo "invalid or mismatched release tag: tag=$TAG_NAME validated=$VALIDATED_TAG_NAME" >&2
+            exit 1
+          fi
+          (cd dist/client && sha256sum --check --strict SHA256SUMS)
+          (cd dist/server && sha256sum --check --strict SERVER_SHA256SUMS)
+          MANIFEST_SHA="$(sha256sum dist/client/SHA256SUMS | awk '{print $1}')"
+          if [[ ! "$MANIFEST_SHA" =~ ^[0-9a-f]{64}$ ]] || [[ "$MANIFEST_SHA" != "$EXPECTED_MANIFEST_SHA" ]]; then
+            echo "client manifest SHA mismatch: expected=$EXPECTED_MANIFEST_SHA actual=$MANIFEST_SHA" >&2
+            exit 1
+          fi
+          SERVER_MANIFEST_SHA="$(sha256sum dist/server/SERVER_SHA256SUMS | awk '{print $1}')"
+          if [[ ! "$SERVER_MANIFEST_SHA" =~ ^[0-9a-f]{64}$ ]] || [[ "$SERVER_MANIFEST_SHA" != "$EXPECTED_SERVER_MANIFEST_SHA" ]]; then
+            echo "server manifest SHA mismatch: expected=$EXPECTED_SERVER_MANIFEST_SHA actual=$SERVER_MANIFEST_SHA" >&2
+            exit 1
+          fi
+          {
+            echo "tag_name=${TAG_NAME}"
+            echo "manifest_sha=${MANIFEST_SHA}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
-          tag_name: ${{ env.TAG_NAME }}
-          name: Comlink ${{ env.TAG_NAME }}
+          tag_name: ${{ steps.verify.outputs.tag_name }}
+          name: Comlink ${{ steps.verify.outputs.tag_name }}
           fail_on_unmatched_files: true
           body: |
-            Comlink ${{ env.TAG_NAME }} (client handset + exchange server + Elixir/OTP switch).
+            Comlink ${{ steps.verify.outputs.tag_name }} (client handset + exchange server + Elixir/OTP switch).
 
-            Manifest-SHA256: ${{ env.MANIFEST_SHA }}
+            Manifest-SHA256: ${{ steps.verify.outputs.manifest_sha }}
           generate_release_notes: true
           files: |
-            dist/${{ env.TAG_NAME }}/comlink-linux-amd64
-            dist/${{ env.TAG_NAME }}/comlink-linux-arm64
-            dist/${{ env.TAG_NAME }}/comlink-darwin-amd64
-            dist/${{ env.TAG_NAME }}/comlink-darwin-arm64
-            dist/${{ env.TAG_NAME }}/release.json
-            dist/${{ env.TAG_NAME }}/THIRD_PARTY_NOTICES.txt
-            dist/${{ env.TAG_NAME }}/SHA256SUMS
-            dist/${{ env.TAG_NAME }}-server/comlink-exchange-*
-            dist/${{ env.TAG_NAME }}-server/comlink-cluster-*
-            dist/${{ env.TAG_NAME }}-server/comlink_switch
-            dist/${{ env.TAG_NAME }}-server/SERVER_SHA256SUMS
+            dist/client/comlink-linux-amd64
+            dist/client/comlink-linux-arm64
+            dist/client/comlink-darwin-amd64
+            dist/client/comlink-darwin-arm64
+            dist/client/release.json
+            dist/client/THIRD_PARTY_NOTICES.txt
+            dist/client/SHA256SUMS
+            dist/server/comlink-exchange-linux-amd64
+            dist/server/comlink-exchange-linux-arm64
+            dist/server/comlink-exchange-darwin-amd64
+            dist/server/comlink-exchange-darwin-arm64
+            dist/server/comlink-cluster-linux-amd64
+            dist/server/comlink-cluster-linux-arm64
+            dist/server/comlink-cluster-darwin-amd64
+            dist/server/comlink-cluster-darwin-arm64
+            dist/server/comlink_switch
+            dist/server/SERVER_SHA256SUMS

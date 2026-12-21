@@ -3,6 +3,8 @@
 package clientrelease
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -13,10 +15,25 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/WillBeebe/comlink/internal/clientversion"
 	"github.com/WillBeebe/comlink/scripts/policy"
 )
+
+// Target identifies one OS/architecture pair for client release compilation.
+type Target struct {
+	GOOS   string
+	GOARCH string
+}
+
+// ReleaseTargets is the canonical deterministic target matrix for client releases.
+var ReleaseTargets = []Target{
+	{GOOS: "linux", GOARCH: "amd64"},
+	{GOOS: "linux", GOARCH: "arm64"},
+	{GOOS: "darwin", GOARCH: "amd64"},
+	{GOOS: "darwin", GOARCH: "arm64"},
+}
 
 var (
 	semverRe  = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-beta\.[0-9]+)?$`)
@@ -43,6 +60,7 @@ type Metadata struct {
 	PrivateBeta                bool              `json:"private_beta"`
 	SourceBuildRequiresPrivate bool              `json:"source_build_requires_private_nex"`
 	Version                    string            `json:"version"`
+	artifactsMu                *sync.Mutex
 }
 
 type Lock struct {
@@ -68,9 +86,19 @@ func SHA256File(path string) (string, error) {
 }
 
 func buildEnv(extra ...string) []string {
+	override := map[string]bool{
+		"CGO_ENABLED": true,
+		"GOWORK":      true,
+		"GOFLAGS":     true,
+	}
+	for _, kv := range extra {
+		if k, _, ok := strings.Cut(kv, "="); ok {
+			override[k] = true
+		}
+	}
 	base := make([]string, 0, len(os.Environ())+3+len(extra))
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "CGO_ENABLED=") || strings.HasPrefix(kv, "GOWORK=") || strings.HasPrefix(kv, "GOFLAGS=") {
+		if k, _, ok := strings.Cut(kv, "="); ok && override[k] {
 			continue
 		}
 		base = append(base, kv)
@@ -197,27 +225,120 @@ func Prepare(root, version string) (Metadata, []byte, error) {
 		Artifacts:                  map[string]string{},
 		PrivateBeta:                false,
 		SourceBuildRequiresPrivate: false,
+		artifactsMu:                &sync.Mutex{},
 	}
 	return meta, []byte(noticesText), nil
 }
 
-// Build compiles one target and records the exact artifact hash.
-func (m Metadata) Build(root, dir, system, arch string) error {
+type targetBuildResult struct {
+	name   string
+	digest string
+	output []byte
+	err    error
+}
+
+func (m Metadata) compileTarget(ctx context.Context, root, dir, system, arch string) (string, string, []byte, error) {
 	name := fmt.Sprintf("comlink-%s-%s", system, arch)
 	target := filepath.Join(dir, name)
-	cmd := exec.Command("go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
+	cmd := exec.CommandContext(ctx, "go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
 		"-ldflags=-s -w -X main.version="+m.Version, "-o", target, "./cmd/comlink")
 	cmd.Dir = root
 	cmd.Env = buildEnv("GOOS="+system, "GOARCH="+arch)
-	cmd.Stdout = os.Stderr
-	cmd.Stderr = os.Stderr
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("build %s: %w", name, err)
+		return name, "", out.Bytes(), fmt.Errorf("build %s: %w", name, err)
 	}
 	digest, err := SHA256File(target)
 	if err != nil {
+		return name, "", out.Bytes(), err
+	}
+	return name, digest, out.Bytes(), nil
+}
+
+// Build compiles one target and records the exact artifact hash.
+func (m Metadata) Build(root, dir, system, arch string) error {
+	name, digest, output, err := m.compileTarget(context.Background(), root, dir, system, arch)
+	if len(output) > 0 {
+		_, _ = os.Stderr.Write(output)
+	}
+	if err != nil {
 		return err
 	}
+	if m.artifactsMu != nil {
+		m.artifactsMu.Lock()
+		defer m.artifactsMu.Unlock()
+	}
 	m.Artifacts[name] = digest
+	return nil
+}
+
+// BuildTargets compiles all targets concurrently and records artifact hashes
+// and build output in deterministic target order with zero data races.
+func (m *Metadata) BuildTargets(root, dir string, targets []Target) error {
+	return m.buildTargetsWith(targets, func(ctx context.Context, t Target) (string, string, []byte, error) {
+		return m.compileTarget(ctx, root, dir, t.GOOS, t.GOARCH)
+	})
+}
+
+func (m *Metadata) buildTargetsWith(targets []Target, buildFn func(context.Context, Target) (string, string, []byte, error)) error {
+	if len(targets) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	results := make([]targetBuildResult, len(targets))
+	var wg sync.WaitGroup
+	for i, tgt := range targets {
+		wg.Add(1)
+		go func(idx int, t Target) {
+			defer wg.Done()
+			name, digest, output, err := buildFn(ctx, t)
+			if err != nil {
+				cancel()
+			}
+			results[idx] = targetBuildResult{
+				name:   name,
+				digest: digest,
+				output: output,
+				err:    err,
+			}
+		}(i, tgt)
+	}
+	wg.Wait()
+
+	if m.artifactsMu != nil {
+		m.artifactsMu.Lock()
+		defer m.artifactsMu.Unlock()
+	}
+	if m.Artifacts == nil {
+		m.Artifacts = make(map[string]string, len(targets))
+	}
+
+	var primaryErrs []error
+	var canceledErrs []error
+	for _, res := range results {
+		if len(res.output) > 0 {
+			_, _ = os.Stderr.Write(res.output)
+		}
+		if res.err != nil {
+			if errors.Is(res.err, context.Canceled) {
+				canceledErrs = append(canceledErrs, res.err)
+			} else {
+				primaryErrs = append(primaryErrs, res.err)
+			}
+		}
+	}
+	if len(primaryErrs) > 0 {
+		return errors.Join(primaryErrs...)
+	}
+	if len(canceledErrs) > 0 {
+		return errors.Join(canceledErrs...)
+	}
+	for _, res := range results {
+		m.Artifacts[res.name] = res.digest
+	}
 	return nil
 }

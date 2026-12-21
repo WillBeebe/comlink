@@ -10,9 +10,30 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/WillBeebe/comlink/scripts/internal/clientrelease"
 )
+
+func hashFilesParallel(dir string, names []string) ([]string, error) {
+	digests := make([]string, len(names))
+	errs := make([]error, len(names))
+	var wg sync.WaitGroup
+	for i, name := range names {
+		wg.Add(1)
+		go func(idx int, filename string) {
+			defer wg.Done()
+			digest, err := clientrelease.SHA256File(filepath.Join(dir, filename))
+			digests[idx] = digest
+			errs[idx] = err
+		}(i, name)
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return digests, nil
+}
 
 func findRepoRoot(explicit string) (string, error) {
 	if explicit != "" {
@@ -59,12 +80,8 @@ func buildRelease(root, version, outDir string) error {
 		return err
 	}
 
-	for _, system := range []string{"linux", "darwin"} {
-		for _, arch := range []string{"amd64", "arm64"} {
-			if err := meta.Build(root, absOut, system, arch); err != nil {
-				return err
-			}
-		}
+	if err := meta.BuildTargets(root, absOut, clientrelease.ReleaseTargets); err != nil {
+		return err
 	}
 	metaBytes, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
@@ -85,13 +102,13 @@ func buildRelease(root, version, outDir string) error {
 		}
 	}
 	sort.Strings(names)
+	digests, err := hashFilesParallel(absOut, names)
+	if err != nil {
+		return err
+	}
 	var sums strings.Builder
-	for _, name := range names {
-		digest, err := clientrelease.SHA256File(filepath.Join(absOut, name))
-		if err != nil {
-			return err
-		}
-		sums.WriteString(digest + "  " + name + "\n")
+	for i, name := range names {
+		sums.WriteString(digests[i] + "  " + name + "\n")
 	}
 	sumsPath := filepath.Join(absOut, "SHA256SUMS")
 	if err := os.WriteFile(sumsPath, []byte(sums.String()), 0o644); err != nil {
