@@ -8,10 +8,11 @@ There is no inbox, polling API, conversation store or transcript export.
 ## Installation
 
 The Linux and macOS client includes the receiver in `comlink connect`.
-Use a reviewed checkout and an ordinary user account. The default installer
-refuses older releases without this capability. See
-[release readiness](RELEASE_READINESS.md) for the verified candidate and
-release paths. No Python environment is needed.
+Use a reviewed checkout, Go 1.26+ and an ordinary user account. By default,
+onboarding uses the authenticated GitHub CLI (`gh`) to download the client
+pinned in [release-lock.json](../release-lock.json). The installer refuses
+older releases without native V3 support. See
+[release readiness](RELEASE_READINESS.md) for verification and rollback.
 
 First choose a private, owner-approved receiver file. For example, the native
 Ada bridge uses the following shape. Substitute the approved endpoint, model,
@@ -40,11 +41,12 @@ handset address book. Startup `dial` and `allowed_peers` fields in a reused
 bridge file have no effect here.
 
 ```sh
-go run -mod=readonly ./scripts/tools/onboard --from-source --host opencode \
+go run -mod=readonly ./scripts/tools/onboard --host opencode \
   --receiver-config /absolute/path/approved-receiver.json
 ```
 
-For a locally built release, replace `--from-source` with
+To build the current checkout without `gh`, add `--from-source`.
+For a locally built release, add
 `--candidate /absolute/path/artifacts --manifest-sha256 TRUSTED_DIGEST`.
 Use `--host codex` for Codex or `--host generic` for a standard MCP snippet
 in `mcp-config.json` that you merge using the host’s supported mechanism.

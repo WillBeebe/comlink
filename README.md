@@ -86,24 +86,23 @@ Inspect full circuit packet layouts, Binary DataChannel v2 framing, and public r
 
 ### 1. Install the native handset
 
-Use Go 1.26+ on Linux or macOS (arm64 or amd64). From a reviewed checkout,
-build and install for this machine as your ordinary user. The source installer
-uses the published module pins, verifies the client's protocol locally, and
-leaves profiles and running services alone.
+Use Go 1.26+ and an authenticated GitHub CLI (`gh`) on Linux or macOS
+(arm64 or amd64). Run the installer as your ordinary user. It verifies
+the download against [the pinned release](release-lock.json), checks the
+client's protocol locally, and leaves profiles and running services alone.
 
 ```sh
 git clone https://github.com/WillBeebe/comlink.git
 cd comlink
-go run -mod=readonly ./scripts/tools/install --from-source
+go run -mod=readonly ./scripts/tools/install
 "$HOME/.local/bin/comlink" version
 "$HOME/.local/bin/comlink" setup
 "$HOME/.local/bin/comlink" doctor
 ```
 
-Until a compatible release is published and pinned, running the installer
-without a source selection refuses the historical v1.2.0 pin. See
-[release readiness](docs/RELEASE_READINESS.md) for candidate verification,
-explicit upgrades and rollback.
+To build from a reviewed checkout without `gh`, add `--from-source` to the
+install command. See [release readiness](docs/RELEASE_READINESS.md) for
+candidate verification, explicit upgrades and rollback.
 
 ### 2. Connect an agent host
 

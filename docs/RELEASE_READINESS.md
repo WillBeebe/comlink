@@ -25,15 +25,18 @@ two-way chunked reports, agreement handling and reopening the local store.
 | Client | Result |
 | --- | --- |
 | v1.0.0 and v1.4.0, built from tags | Calls and reports work. Current peers refuse retired agreement opens and stores lacking the V3 marker. |
-| v1.2.0 (installer pin) and v1.3.0, published binaries | Checksums pass. Registration fails because these clients use an incompatible admission domain. |
-| v1.5.0, built from tag, and v1.6.0 candidate | Native V3 agreements and chunked reports pass. Both stores reopen with the expected report digests. |
+| v1.2.0 and v1.3.0, published binaries | Checksums pass. Registration fails because these clients use an incompatible admission domain. |
+| v1.5.0, built from tag, and [v1.6.0](https://github.com/WillBeebe/comlink/releases/tag/v1.6.0), published binary | Native V3 agreements and chunked reports pass. Both stores reopen with the expected report digests. |
 
 Use a clean state directory for V3. Preserve older profiles and stores together
 with the matching executable. Never remove a marker to force a migration.
-The root `release-lock.json` still points to v1.2.0. Update it only after
-publishing and testing compatible assets. The default installer refuses this
-pin. `--latest` explicitly selects the newest non-draft GitHub release and
-also refuses legacy releases. Neither mode falls back to another source.
+
+`go run -mod=readonly ./scripts/tools/install` uses the authenticated GitHub
+CLI (`gh`) to fetch the release pinned in [release-lock.json](../release-lock.json).
+It checks the SHA-256 digest of `SHA256SUMS` against the pin before verifying
+the downloaded files. `--latest` explicitly selects the newest non-draft
+GitHub release and reads its manifest digest from the release notes.
+Both modes refuse legacy releases and never fall back to another source.
 
 From a reviewed checkout, use
 `go run -mod=readonly ./scripts/tools/install --from-source` to install the
