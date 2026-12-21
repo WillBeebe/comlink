@@ -29,7 +29,7 @@
 
   <!-- Top Drafting Header Rail -->
   <text x="24" y="21" class="mono" fill="#38527d" font-size="9.5" font-weight="600" letter-spacing="0.08em" dominant-baseline="central">DWG CAT-01 · LAYER 01 TRANSPORT</text>
-  <text x="816" y="21" text-anchor="end" class="mono" fill="#b3382c" font-size="9.5" font-weight="600" letter-spacing="0.06em" dominant-baseline="central">v1.4.0 · X25519 + AES-GCM + OTP SWITCH</text>
+  <text x="816" y="21" text-anchor="end" class="mono" fill="#b3382c" font-size="9.5" font-weight="600" letter-spacing="0.06em" dominant-baseline="central">v1.6.0 · X25519 + AES-GCM + OTP SWITCH</text>
   <line x1="24" y1="30" x2="816" y2="30" stroke="#9ab0d4" stroke-width="0.7"/>
   <line x1="201" y1="88" x2="226" y2="88" stroke="#2b63cc" stroke-width="1.9"/>
   <path d="M222 84 L226 88 L222 92" stroke="#2b63cc" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>

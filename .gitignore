@@ -5,6 +5,7 @@ handset.json
 *private*.json
 .env*
 build/
+!/scripts/tools/build/
 *.egg-info/
 .venv/
 .local/

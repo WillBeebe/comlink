@@ -4,13 +4,21 @@ on:
   push:
     branches: ["main"]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
+  macos:
+    uses: ./.github/workflows/macos.yml
   verify:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout comlink
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # Include the previous client tag for interop.
 
       - name: Setup Go
         uses: actions/setup-go@v6
@@ -23,10 +31,7 @@ jobs:
           otp-version: "27.3"
           elixir-version: "1.18.3"
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
       - name: Run full verification gate
+        env:
+          COMLINK_INTEROP_ENABLE: "1"
         run: ./scripts/verify.sh

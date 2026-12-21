@@ -16,11 +16,12 @@ import (
 
 	"github.com/WillBeebe/comlink/admission"
 	"github.com/WillBeebe/comlink/handset"
+	"github.com/WillBeebe/comlink/internal/clientversion"
 	"github.com/WillBeebe/comlink/internal/handsetmcp"
 	"github.com/WillBeebe/comlink/internal/nexumtools"
 )
 
-var version = "1.4.0"
+var version = clientversion.Source
 
 const endpointDefault = "https://api.comlink.fyi/mcp"
 const rootsJSON = "{\"xqkio6o9\":\"rlSTpfAC2sR2AJLINTwTVchXuG+fynoIGPR/CvyAWBM=\"}\n"
@@ -57,16 +58,13 @@ func privateDir(dir string) error {
 }
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: comlink <version|setup|doctor|mcp|policy-show|policy|revoke>")
+		return errors.New("usage: comlink <version|setup|doctor|mcp|connect|policy-show|policy|revoke>")
+	}
+	if args[0] == "connect" {
+		return runConnect(args[1:])
 	}
 	if args[0] == "version" {
-		return emit(map[string]any{
-			"version":             version,
-			"events":              1,
-			"client_only":         true,
-			"admission_domain":    handset.AdmissionDomainPrefix,
-			"introduction_domain": handset.IntroductionDomainPrefix,
-		})
+		return emit(clientversion.Current(version))
 	}
 	switch args[0] {
 	case "setup", "doctor", "mcp", "policy-show", "policy", "revoke":
@@ -120,29 +118,8 @@ func run(args []string) error {
 		if *endpoint != endpointDefault || (*audienceFlag != "" && *audienceFlag != endpointDefault) {
 			return errors.New("setup pins the production authority only")
 		}
-		if err = privateDir(*dir); err != nil {
+		if err := pinRoots(*dir, *roots); err != nil {
 			return err
-		}
-		raw, e := os.ReadFile(*roots)
-		if e == nil {
-			if string(raw) != rootsJSON {
-				return errors.New("existing roots differ; independently verify before changing")
-			}
-		} else if errors.Is(e, os.ErrNotExist) {
-			f, e := os.OpenFile(*roots, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-			if e != nil {
-				return e
-			}
-			_, e = f.WriteString(rootsJSON)
-			ce := f.Close()
-			if e != nil {
-				return e
-			}
-			if ce != nil {
-				return ce
-			}
-		} else {
-			return e
 		}
 		executable, e := os.Executable()
 		if e != nil {
@@ -247,4 +224,35 @@ func run(args []string) error {
 		return err
 	}
 	return emit(map[string]any{"number": out.Credential.Number, "policy": out.Policy, "revoked": out.Revoked, "reconnect_required": true})
+}
+
+func pinRoots(dir, roots string) error {
+	if err := privateDir(dir); err != nil {
+		return err
+	}
+	if st, err := os.Lstat(roots); err == nil && (!st.Mode().IsRegular() || st.Size() != int64(len(rootsJSON))) {
+		return errors.New("existing roots differ; independently verify before changing")
+	}
+	raw, e := os.ReadFile(roots)
+	if e == nil {
+		if string(raw) != rootsJSON {
+			return errors.New("existing roots differ; independently verify before changing")
+		}
+	} else if errors.Is(e, os.ErrNotExist) {
+		f, e := os.OpenFile(roots, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if e != nil {
+			return e
+		}
+		_, e = f.WriteString(rootsJSON)
+		ce := f.Close()
+		if e != nil {
+			return e
+		}
+		if ce != nil {
+			return ce
+		}
+	} else {
+		return e
+	}
+	return nil
 }

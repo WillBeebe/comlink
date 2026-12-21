@@ -150,7 +150,7 @@ func resolvePrevComlinkBinary(t *testing.T) string {
 	runBuild := func(offline bool) ([]byte, error) {
 		bctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(bctx, "go", "build", "-mod=readonly", "-o", binPath, "./cmd/comlink")
+		cmd := exec.CommandContext(bctx, "go", "build", "-buildvcs=false", "-mod=readonly", "-o", binPath, "./cmd/comlink")
 		cmd.Dir = srcDir
 		env := append([]string{}, os.Environ()...)
 		env = append(env, "GOWORK=off")
@@ -423,8 +423,18 @@ func startPrevMCP(t *testing.T, ctx context.Context, bin, stateDir, profile, roo
 }
 
 func TestCrossVersionInterop(t *testing.T) {
-	prevBin := resolvePrevComlinkBinary(t)
+	testBinaryInterop(t, resolvePrevComlinkBinary(t), false)
+}
 
+func TestV3BinaryInterop(t *testing.T) {
+	bin := os.Getenv("COMLINK_INTEROP_V3_BIN")
+	if bin == "" {
+		t.Skip("set COMLINK_INTEROP_V3_BIN to a handset with native V3 agreements")
+	}
+	testBinaryInterop(t, bin, true)
+}
+
+func testBinaryInterop(t *testing.T, prevBin string, nativeV3 bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
@@ -503,7 +513,7 @@ func TestCrossVersionInterop(t *testing.T) {
 		if err := json.Unmarshal(head.call(t, ctx, "register", map[string]any{"name": "head-ep", "bio": "current"}, false), &headReg); err != nil || len(headReg.Number) != 128 {
 			t.Fatalf("head register: %+v err=%v", headReg, err)
 		}
-		if err := json.Unmarshal(prev.call(t, ctx, "register", map[string]any{"name": "prev-ep", "bio": "v1.0.0"}, false), &prevReg); err != nil || len(prevReg.Number) != 128 {
+		if err := json.Unmarshal(prev.call(t, ctx, "register", map[string]any{"name": "prev-ep", "bio": "binary"}, false), &prevReg); err != nil || len(prevReg.Number) != 128 {
 			t.Fatalf("prev register: %+v err=%v", prevReg, err)
 		}
 
@@ -540,28 +550,34 @@ func TestCrossVersionInterop(t *testing.T) {
 			t.Fatalf("head say = %q, want %q", ev.Text, "hello from prev")
 		}
 
-		// Retired V1/V2 agreements fail closed after the V3 cutover rather than negotiating down:
-		// prev (v1.0.0) sending a retired comlink-agreement-v1 open must be rejected by HEAD
-		// without emitting a converged agreement event or persisting the agreement.
+		// Both wire versions support calls. Only native V3 agreements can converge.
 		var prevOpen struct {
 			Agreement struct {
 				AgreementID string `json:"AgreementID"`
 			} `json:"agreement"`
 			Delivery *delivery.Envelope `json:"delivery"`
 		}
-		if err := json.Unmarshal(prev.call(t, ctx, "agreement_open", map[string]any{
-			"call": dialEnv.Call, "purpose": "interop check", "outcome": "converged", "scope": "interop/v1", "nonce": "interop-retired-v1",
-		}, false), &prevOpen); err != nil || prevOpen.Agreement.AgreementID == "" {
+		open := map[string]any{"call": dialEnv.Call, "purpose": "interop check", "nonce": "interop-open"}
+		if !nativeV3 {
+			open["outcome"], open["scope"] = "converged", "interop/v1"
+		}
+		if err := json.Unmarshal(prev.call(t, ctx, "agreement_open", open, false), &prevOpen); err != nil || prevOpen.Agreement.AgreementID == "" {
 			t.Fatalf("prev agreement_open: %+v err=%v", prevOpen, err)
 		}
-		select {
-		case ev := <-headEvents:
-			if ev.Type == "agreement" {
-				t.Fatalf("HEAD unexpectedly admitted retired v1.0.0 agreement event: %+v", ev)
+		if nativeV3 {
+			if ev := head.waitEvent(t, "agreement"); ev.Text != "" {
+				t.Fatalf("native V3 agreement leaked text: %q", ev.Text)
 			}
-		case <-time.After(300 * time.Millisecond):
+		} else {
+			select {
+			case ev := <-headEvents:
+				if ev.Type == "agreement" {
+					t.Fatalf("HEAD unexpectedly admitted retired agreement event: %+v", ev)
+				}
+			case <-time.After(300 * time.Millisecond):
+			}
 		}
-		head.call(t, ctx, "agreement_view", map[string]any{"protocol_id": prevOpen.Agreement.AgreementID}, true)
+		head.call(t, ctx, "agreement_view", map[string]any{"protocol_id": prevOpen.Agreement.AgreementID}, !nativeV3)
 
 		// >60 KiB chunked envelope in both directions via streaming_report_verify.
 		makeBigReport := func(taskID string, signer circuit.Identity, pub circuit.Public, fill byte) (nex.StreamingWorkReport, string) {
@@ -580,7 +596,7 @@ func TestCrossVersionInterop(t *testing.T) {
 			return *rep, root
 		}
 
-		headRep, _ := makeBigReport("interop-chunk-head-to-prev", headID, headPub, 0x5a)
+		headRep, headRoot := makeBigReport("interop-chunk-head-to-prev", headID, headPub, 0x5a)
 		beforeAgree := srv.agreePackets.Load()
 		head.call(t, ctx, "streaming_report_verify", map[string]any{
 			"call": dialEnv.Call, "worker_pub": headPub, "report": headRep,
@@ -616,15 +632,24 @@ func TestCrossVersionInterop(t *testing.T) {
 		head.call(t, ctx, "reject", map[string]any{"call": revDial.Call}, false)
 		prev.waitEvent(t, "reject")
 
-		// Close both sessions, confirm HEAD durably persisted prev's chunked report,
-		// and confirm V3 session.Open fails closed on pre-cutover v1.0.0 stores missing the V3 marker.
+		// A native V3 store must reopen and retain the peer's report. Older
+		// profiles must be refused without silently converting the store.
 		_ = prev.client.Close()
 		_ = headCS.Close()
 		headCancel()
 		<-headDone
 
-		if _, err := session.Open(prevProfile, prevID, prevReg.Number); err == nil {
-			t.Fatal("V3 session.Open unexpectedly opened pre-cutover v1.0.0 store without V3 profile marker")
+		prevSess, err := session.Open(prevProfile, prevID, prevReg.Number)
+		if nativeV3 {
+			if err != nil {
+				t.Fatalf("reopen V3 store: %v", err)
+			}
+			got, err := prevSess.GetStreamingReport("interop-chunk-head-to-prev")
+			if err != nil || got.SealedRootDigest != headRoot {
+				t.Fatalf("binary stored chunked report mismatch: root=%q want=%q err=%v", got.SealedRootDigest, headRoot, err)
+			}
+		} else if err == nil {
+			t.Fatal("V3 session.Open unexpectedly opened pre-cutover store without V3 profile marker")
 		}
 		headSess, err := session.Open(headProfile, headID, headReg.Number)
 		if err != nil {
@@ -641,7 +666,7 @@ func TestCrossVersionInterop(t *testing.T) {
 		srv.challengePrefix.Store(legacyPrefix)
 		t.Cleanup(func() { srv.challengePrefix.Store(admission.DomainPrefix) })
 
-		// 1. Previous binary (v1.0.0) refuses challenge signed with legacy prefix.
+		// 1. The binary refuses a challenge signed with the legacy prefix.
 		badPrevDir := filepath.Join(dir, "bad-prev")
 		badPrevProfile := filepath.Join(badPrevDir, "profile.json")
 		badPrev := startPrevMCP(t, ctx, prevBin, badPrevDir, badPrevProfile, rootsFile, endpoint)

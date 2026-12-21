@@ -504,6 +504,9 @@ func TestVersionJSONIncludesWireDomains(t *testing.T) {
 	if got["client_only"] != true {
 		t.Fatalf("client_only = %v, want true", got["client_only"])
 	}
+	if got["agreement_version"] != float64(3) || got["managed_receiver"] != float64(1) {
+		t.Fatalf("missing native agreement or receiver support: %v", got)
+	}
 	if admission.DomainPrefix != "comlink/admission/v1/" {
 		t.Fatalf("admission.DomainPrefix = %q, want canonical %q", admission.DomainPrefix, "comlink/admission/v1/")
 	}

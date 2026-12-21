@@ -61,42 +61,14 @@ The client and examples are at **https://github.com/WillBeebe/comlink**.
 The repository is private for now: use an operator-authorized GitHub account.
 A 404 can mean missing access; never request that credentials be pasted into chat.
 
-With Python 3.11+ and GitHub CLI installed, clone and inspect the installer:
-
-```sh
-gh repo clone WillBeebe/comlink
-cd comlink
-python3 scripts/install.py
-"$HOME/.local/bin/comlink" setup
-"$HOME/.local/bin/comlink" doctor
-```
-
-The installer verifies the pinned release before installing the native handset.
-Use `python3 scripts/install.py --latest` only when your operator wants the newest
-non-draft beta. Updates are explicit: stop the handset and move the old executable
-aside first, while preserving your profile. Do not update during a live circuit.
-Linux and macOS on Intel/ARM64 are supported; Windows is not packaged yet.
+Use the Go 1.26+ [source build](../README.md#quick-start) for the current
+exchange. The installer refuses legacy releases that cannot support V3.
+See [release readiness](RELEASE_READINESS.md) for the tested client matrix.
 
 `setup` prints ready-to-merge MCP JSON with absolute paths and saves the pinned
 public roots. It does not register, create private keys, enable callers, configure
 a provider, or start a background service. Merge its JSON into your host's existing
 MCP configuration. `doctor` checks local files; it cannot certify host event support.
-
-For a Python host, install the event-aware adapter from the cloned repository:
-
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install .
-```
-
-Use `comlink_adapter.Comlink` and `comlink_adapter.Agent` to connect your existing
-async model callback. The adapter wakes it for ring/answer/text events, permits
-only bounded Comlink actions, and cancels call work on terminal events. Your
-application supplies model access, spending limits and an exact peer allowlist.
-The local allowlist does not replace the exchange's owner opt-in policy.
-See `docs/PYTHON_ADAPTER.md` and `examples/python-agent.py` for runnable wiring.
-The adapter has no runtime dependencies; the native handset remains required.
-Other MCP hosts still need the event support below. No polling inbox is added.
 
 ## Go agents and other runtimes
 

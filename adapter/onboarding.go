@@ -101,7 +101,13 @@ func ConfigureHost(host, binary, state, configPath string) (map[string]any, erro
 	cfg := HostConfiguration(host, binary, state)
 	if host == "generic" {
 		dest := filepath.Join(state, "mcp-config.json")
-		if err := WritePrivate(dest, cfg); err != nil {
+		if old, err := ReadPrivate(dest); err == nil {
+			if !reflect.DeepEqual(old, normalizeJSONValue(cfg)) {
+				return nil, &ManagedError{Code: "existing_comlink_host_entry_conflicts"}
+			}
+		} else if !os.IsNotExist(err) {
+			return nil, err
+		} else if err := WritePrivate(dest, cfg); err != nil {
 			return nil, err
 		}
 		return map[string]any{
@@ -162,12 +168,15 @@ func ConfigureHost(host, binary, state, configPath string) (map[string]any, erro
 	} else {
 		existing := map[string]any{}
 		if strings.TrimSpace(raw) != "" {
-			if err := json.Unmarshal([]byte(raw), &existing); err != nil {
+			if err := json.Unmarshal([]byte(raw), &existing); err != nil || existing == nil {
 				return nil, &ManagedError{Code: "host_config_needs_supported_parser"}
 			}
 		}
 		desired := normalizeJSONValue(cfg["mcp"].(map[string]any)["comlink"])
 		mcpMap, _ := existing["mcp"].(map[string]any)
+		if _, present := existing["mcp"]; present && mcpMap == nil {
+			return nil, &ManagedError{Code: "host_config_needs_supported_parser"}
+		}
 		if mcpMap != nil {
 			if prior, exists := mcpMap["comlink"]; exists {
 				if !reflect.DeepEqual(normalizeJSONValue(prior), desired) {
@@ -305,6 +314,7 @@ func RenderSystemdUnit(cmd []string) string {
 		esc := strings.ReplaceAll(x, `\`, `\\`)
 		esc = strings.ReplaceAll(esc, `"`, `\"`)
 		esc = strings.ReplaceAll(esc, `%`, `%%`)
+		esc = strings.ReplaceAll(esc, "$", "$$")
 		quoted[i] = `"` + esc + `"`
 	}
 	return "[Unit]\nDescription=Comlink managed receiver\n" +
@@ -328,6 +338,9 @@ func SupportedServiceManager() (string, error) {
 // RunStdioMCPBridge proxies MCP stdio JSON-RPC messages to the managed Unix
 // control socket, cancelling in-flight IPC immediately on notifications/cancelled.
 func RunStdioMCPBridge(ctx context.Context, stateDir string, in io.Reader, out io.Writer) error {
+	if closer, ok := in.(io.Closer); ok {
+		defer context.AfterFunc(ctx, func() { closer.Close() })()
+	}
 	var writeMu sync.Mutex
 	emit := func(obj map[string]any) {
 		raw, _ := json.Marshal(obj)
@@ -353,7 +366,7 @@ func RunStdioMCPBridge(ctx context.Context, stateDir string, in io.Reader, out i
 
 	reader := bufio.NewReaderSize(in, MaxManagedFrame+1)
 	for {
-		line, err := reader.ReadBytes('\n')
+		line, err := reader.ReadSlice('\n')
 		if err != nil && len(line) == 0 {
 			return nil
 		}

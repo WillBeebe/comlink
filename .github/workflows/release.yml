@@ -11,7 +11,14 @@ on:
         type: string
 
 jobs:
+  macos:
+    uses: ./.github/workflows/macos.yml
+    permissions:
+      contents: read
+    with:
+      ref: ${{ inputs.tag || github.ref }}
   release:
+    needs: macos
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -20,6 +27,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
 
       - name: Setup Go
         uses: actions/setup-go@v6
@@ -32,12 +40,9 @@ jobs:
           otp-version: "27.3"
           elixir-version: "1.18.3"
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
       - name: Run full verification gate
+        env:
+          COMLINK_INTEROP_ENABLE: "1"
         run: ./scripts/verify.sh
 
       - name: Build multi-platform client release assets
@@ -46,15 +51,27 @@ jobs:
         run: |
           VERSION="${TAG_NAME#v}"
           echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_ENV"
-          python3 scripts/build.py --version "${VERSION}" --out "dist/${TAG_NAME}"
+          go run -mod=readonly ./scripts/tools/build --version "${VERSION}" --out "dist/${TAG_NAME}"
+          (cd "dist/${TAG_NAME}" && sha256sum --check SHA256SUMS)
           MANIFEST_SHA="$(sha256sum "dist/${TAG_NAME}/SHA256SUMS" | awk '{print $1}')"
           echo "MANIFEST_SHA=${MANIFEST_SHA}" >> "$GITHUB_ENV"
+
+      - name: Verify the staged installer and V3 handset before publishing
+        env:
+          GOWORK: "off"
+        run: |
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          go run -mod=readonly ./scripts/tools/install --candidate "dist/${TAG_NAME}" \
+            --manifest-sha256 "${MANIFEST_SHA}" --install-home "$stage"
+          COMLINK_INTEROP_V3_BIN="$stage/.local/bin/comlink" \
+            go test -mod=readonly -race -count=1 -run '^TestV3BinaryInterop$' ./internal/handsetmcp
 
       - name: Build multi-platform exchange & cluster server assets
         env:
           TAG_NAME: ${{ env.TAG_NAME }}
           CGO_ENABLED: "0"
-          GOWORK: off
+          GOWORK: "off"
         run: |
           OUT="dist/${TAG_NAME}-server"
           mkdir -p "${OUT}"
@@ -69,6 +86,7 @@ jobs:
           done
           (cd exchange && MIX_ENV=prod mix escript.build && cp comlink_switch "../${OUT}/comlink_switch")
           (cd "${OUT}" && sha256sum comlink-exchange-* comlink-cluster-* comlink_switch > SERVER_SHA256SUMS)
+          (cd "${OUT}" && sha256sum --check SERVER_SHA256SUMS)
           ls -lh "${OUT}"
 
       - name: Publish GitHub Release
@@ -76,6 +94,7 @@ jobs:
         with:
           tag_name: ${{ env.TAG_NAME }}
           name: Comlink ${{ env.TAG_NAME }}
+          fail_on_unmatched_files: true
           body: |
             Comlink ${{ env.TAG_NAME }} (client handset + exchange server + Elixir/OTP switch).
 

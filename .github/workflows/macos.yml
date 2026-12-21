@@ -1,0 +1,42 @@
+name: macOS handset
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Native macOS arm64
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      GOWORK: "off"
+      TMPDIR: /tmp
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Test native handset, media, installer and store recovery
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(go env GOARCH)" = arm64
+          go mod verify
+          go test -mod=readonly -count=1 ./handset ./media ./cmd/comlink ./scripts/internal/clientrelease ./scripts/tools/install
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          go run -mod=readonly ./scripts/tools/install --from-source --install-home "$stage"
+          "$stage/.local/bin/comlink" version
+          COMLINK_INTEROP_V3_BIN="$stage/.local/bin/comlink" \
+            go test -mod=readonly -count=1 -run '^TestV3BinaryInterop$' ./internal/handsetmcp

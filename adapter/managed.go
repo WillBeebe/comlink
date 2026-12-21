@@ -8,12 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -33,8 +32,8 @@ type ManagedError struct {
 
 func (e *ManagedError) Error() string { return e.Code }
 
-// PrivateDir creates (if needed) and verifies that path and all ancestors are
-// symlink-free and owned exclusively by the current UID with 0700 permissions.
+// PrivateDir creates the owner-only state directory and rejects symlinks
+// in the directory or any of its ancestors.
 func PrivateDir(p string) (string, error) {
 	abs, err := filepath.Abs(p)
 	if err != nil {
@@ -65,7 +64,7 @@ func PrivateDir(p string) (string, error) {
 		return "", err
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || int(st.Uid) != os.Getuid() || info.Mode().Perm()&0o077 != 0 {
+	if !ok || !info.IsDir() || int(st.Uid) != os.Getuid() || info.Mode().Perm()&0o077 != 0 {
 		return "", &ManagedError{Code: "state_must_be_private"}
 	}
 	return abs, nil
@@ -73,7 +72,7 @@ func PrivateDir(p string) (string, error) {
 
 // ReadPrivate reads a private, symlink-free regular JSON file bounded by MaxManagedFrame.
 func ReadPrivate(p string) (map[string]any, error) {
-	fd, err := syscall.Open(p, syscall.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	fd, err := syscall.Open(p, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -88,8 +87,9 @@ func ReadPrivate(p string) (map[string]any, error) {
 		return nil, &ManagedError{Code: "unsafe_private_file"}
 	}
 	var out map[string]any
-	if err := json.NewDecoder(f).Decode(&out); err != nil {
-		return nil, err
+	raw, err := io.ReadAll(io.LimitReader(f, MaxManagedFrame+1))
+	if err != nil || len(raw) > MaxManagedFrame || json.Unmarshal(raw, &out) != nil || out == nil {
+		return nil, &ManagedError{Code: "invalid_private_file"}
 	}
 	return out, nil
 }
@@ -268,6 +268,8 @@ type Receiver struct {
 	BudgetPath  string
 
 	mu              sync.Mutex
+	budgetMu        sync.Mutex
+	sessionCtx      context.Context
 	link            HandsetLink
 	calls           map[string]*ManagedCall
 	outgoingPeer    string
@@ -278,6 +280,7 @@ type Receiver struct {
 	readyCh         chan struct{}
 	stopping        bool
 	stopCh          chan struct{}
+	pauseCh         chan struct{}
 	statusCode      string
 	contacts        []Contact
 	approved        map[string]bool
@@ -304,6 +307,12 @@ func defaultBridgeFactory(raw map[string]any) (ReceiverBridge, error) {
 	if err := json.Unmarshal(b, &cfg); err != nil {
 		return nil, err
 	}
+	if !filepath.IsAbs(cfg.APIKeyFile) || strings.TrimSpace(cfg.BaseURL) == "" {
+		return nil, &ManagedError{Code: "explicit_provider_and_key_file_required"}
+	}
+	if st, err := os.Lstat(cfg.APIKeyFile); err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || int(st.Sys().(*syscall.Stat_t).Uid) != os.Getuid() {
+		return nil, &ManagedError{Code: "unsafe_provider_key_file"}
+	}
 	cfg.Dial = ""
 	cfg.AllowedPeers = []string{}
 	cb, err := NewCodingBridge(cfg, nil)
@@ -319,14 +328,27 @@ func NewReceiver(cfg ReceiverConfig, linkFactory func() (HandsetLink, error), ha
 	if err != nil {
 		return nil, err
 	}
+	if cfg.Roots == "" {
+		cfg.Roots = filepath.Join(state, "roots.json")
+	}
+	if cfg.Endpoint == "" {
+		cfg.Endpoint = "https://api.comlink.fyi/mcp"
+	}
 	if linkFactory == nil {
+		if cfg.Binary == "" {
+			cfg.Binary = "comlink"
+		}
 		linkFactory = func() (HandsetLink, error) {
+			if err := verifyManagedIdentity(state); err != nil {
+				return nil, err
+			}
 			return NewComlink(ComlinkOptions{
-				Binary:   cfg.Binary,
-				State:    state,
-				Endpoint: cfg.Endpoint,
-				Roots:    cfg.Roots,
-				CA:       cfg.CA,
+				Binary:          cfg.Binary,
+				RequireOutcomes: true,
+				State:           state,
+				Endpoint:        cfg.Endpoint,
+				Roots:           cfg.Roots,
+				CA:              cfg.CA,
 			})
 		}
 	}
@@ -342,9 +364,15 @@ func NewReceiver(cfg ReceiverConfig, linkFactory func() (HandsetLink, error), ha
 		endedCalls:     make(map[string]bool),
 		readyCh:        make(chan struct{}),
 		stopCh:         make(chan struct{}),
+		pauseCh:        make(chan struct{}),
 		statusCode:     "connecting",
 		approved:       make(map[string]bool),
 		callbackSeenCh: make(chan struct{}),
+	}
+	if r.TestPeer == "" {
+		if tc, err := LoadPublishedTestContact(); err == nil && tc.Available {
+			r.TestPeer = tc.Number
+		}
 	}
 	if cfg.ReceiverConfig != "" {
 		rawCfg, err := ReadPrivate(cfg.ReceiverConfig)
@@ -384,10 +412,29 @@ func (r *Receiver) Budget() (map[string]int, error) {
 	}
 	limit, okL := jsonExactInt(b["limit"])
 	used, okU := jsonExactInt(b["used"])
-	if !okL || !okU || used < 0 || used > limit || limit > 100 || limit != r.Bridge.MaxRequests() {
+	if !okL || !okU || limit < 1 || used < 0 || used > limit || limit > 100 || limit != r.Bridge.MaxRequests() {
 		return nil, &ManagedError{Code: "budget_invalid_or_changed"}
 	}
 	return map[string]int{"limit": limit, "used": used}, nil
+}
+
+// reserve records each turn before invoking the model. Even an aborted turn
+// spends its reservation. LockReceiver protects this ledger across processes.
+func (r *Receiver) reserve(ctx context.Context) error {
+	r.budgetMu.Lock()
+	defer r.budgetMu.Unlock()
+	b, err := r.Budget()
+	if err != nil || b == nil {
+		return err
+	}
+	if b["used"] >= b["limit"] {
+		return &ManagedError{Code: "budget_exhausted"}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	b["used"]++
+	return WritePrivate(r.BudgetPath, b)
 }
 
 // ModelAvailable reports whether a configured receiver handler has remaining durable budget.
@@ -567,7 +614,7 @@ func (r *Receiver) End(ident string) {
 	if call != nil {
 		call.markEnded()
 		call.markAnswered()
-		if call.Cancel != nil && !call.Processed {
+		if call.Cancel != nil {
 			call.Cancel()
 		}
 		if !call.Outgoing {
@@ -604,6 +651,8 @@ func (r *Receiver) Say(ctx context.Context, ident, text string) error {
 
 // Hangup hangs up an active circuit and cleans up local call state.
 func (r *Receiver) Hangup(ctx context.Context, ident string) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	r.mu.Lock()
 	_, active := r.calls[ident]
 	link := r.link
@@ -670,6 +719,10 @@ func (r *Receiver) Exchange(ctx context.Context, peer, text, nonce string, expec
 	var ident string
 	submitted := false
 	r.mu.Lock()
+	if !r.ready || r.link != link || len(r.calls) != 0 || r.outgoingPeer != "" {
+		r.mu.Unlock()
+		return nil, &ManagedError{Code: "busy"}
+	}
 	r.outgoingPeer = peer
 	r.mu.Unlock()
 
@@ -697,6 +750,7 @@ func (r *Receiver) Exchange(ctx context.Context, peer, text, nonce string, expec
 
 	dialRes, err := link.Tool(exCtx, "dial", map[string]any{"to": peer})
 	if err != nil {
+		link.Stop() // An ambiguous dial may still have established a circuit.
 		var ce *ComlinkError
 		if errors.As(err, &ce) {
 			return map[string]any{"status": "delivery_unknown", "submitted": submitted}, nil
@@ -705,15 +759,21 @@ func (r *Receiver) Exchange(ctx context.Context, peer, text, nonce string, expec
 	}
 	ident, _ = dialRes["call"].(string)
 	if !callIDRe.MatchString(ident) {
+		link.Stop()
 		return nil, &ManagedError{Code: "dial_refused"}
 	}
 
 	r.mu.Lock()
-	if r.endedCalls[ident] {
+	if !r.ready || r.link != link || r.endedCalls[ident] {
 		r.mu.Unlock()
 		return map[string]any{"status": "peer_declined", "submitted": false}, nil
 	}
 	call = r.calls[ident]
+	if (call == nil && len(r.calls) > 0) || (call != nil && (!call.Outgoing || call.Peer != peer)) {
+		r.mu.Unlock()
+		link.Stop()
+		return nil, &ManagedError{Code: "dial_refused"}
+	}
 	if call == nil {
 		call = NewManagedCall(peer, true)
 		r.calls[ident] = call
@@ -747,7 +807,7 @@ func (r *Receiver) Exchange(ctx context.Context, peer, text, nonce string, expec
 				continue
 			}
 			reply := DecodeControl(ev.Text)
-			if reply != nil && reply["nonce"] == nonce {
+			if len(reply) == 3 && reply["nonce"] == nonce {
 				if typ, ok := reply["type"].(string); ok && expected[typ] {
 					return map[string]any{"status": typ, "submitted": true}, nil
 				}
@@ -768,6 +828,10 @@ func (r *Receiver) Send(ctx context.Context, target, text string) (map[string]an
 	if len(text) == 0 || len(text) > 16384 {
 		return nil, &ManagedError{Code: "invalid_message"}
 	}
+	if !r.tryLockOp() {
+		return nil, &ManagedError{Code: "busy"}
+	}
+	defer r.unlockOp()
 	peer, err := r.Resolve(target)
 	if err != nil {
 		return nil, err
@@ -775,10 +839,7 @@ func (r *Receiver) Send(ctx context.Context, target, text string) (map[string]an
 	if peer == r.TestPeer {
 		return nil, &ManagedError{Code: "test_contact_accepts_connection_tests_only"}
 	}
-	if !r.tryLockOp() {
-		return nil, &ManagedError{Code: "busy"}
-	}
-	defer r.unlockOp()
+
 	nonce := randomHex16()
 	res, err := r.Exchange(ctx, peer, WireControl("message", nonce, map[string]any{"text": text}), nonce, map[string]bool{
 		"agent_handled":        true,
@@ -795,18 +856,26 @@ func (r *Receiver) Send(ctx context.Context, target, text string) (map[string]an
 
 // Probe runs the zero-inference connection test and verifies the return call.
 func (r *Receiver) Probe(ctx context.Context, target string) (map[string]any, error) {
-	peer, err := r.Resolve(target)
-	if err != nil {
-		return nil, err
-	}
 	if !r.tryLockOp() {
 		return nil, &ManagedError{Code: "busy"}
 	}
 	defer r.unlockOp()
+	peer, err := r.Resolve(target)
+	if err != nil {
+		return nil, err
+	}
 
+	if peer != r.TestPeer {
+		return nil, &ManagedError{Code: "approved_test_contact_required"}
+	}
 	nonce := randomHex16()
 	cbCh := make(chan struct{})
 	r.mu.Lock()
+	session := r.sessionCtx
+	if session == nil {
+		session = context.Background()
+	}
+	r.testPassed = false
 	r.expectedCBPeer = peer
 	r.expectedCBNonce = nonce
 	r.callbackSeenCh = cbCh
@@ -828,12 +897,18 @@ func (r *Receiver) Probe(ctx context.Context, target string) (map[string]any, er
 	}
 	select {
 	case <-cbCh:
+	case <-session.Done():
+		return nil, &ManagedError{Code: "receiver_offline"}
 	case <-time.After(20 * time.Second):
 		return map[string]any{"status": "return_call_failed", "passed": false}, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
 	r.mu.Lock()
+	if !r.ready || session.Err() != nil || r.expectedCBNonce != nonce {
+		r.mu.Unlock()
+		return nil, &ManagedError{Code: "receiver_offline"}
+	}
 	r.testPassed = true
 	r.mu.Unlock()
 	return map[string]any{
@@ -848,9 +923,16 @@ func (r *Receiver) Probe(ctx context.Context, target string) (map[string]any, er
 // ReceiveCall handles one incoming answered call using the Fari-compiled ClassifyReceive policy.
 func (r *Receiver) ReceiveCall(ctx context.Context, ident string, call *ManagedCall) {
 	var callbackPeer, callbackNonce string
+	r.mu.Lock()
+	session := r.sessionCtx
+	if session == nil {
+		session = ctx
+	}
+	r.mu.Unlock()
 	defer func() {
 		select {
 		case <-call.Ended:
+		case <-ctx.Done():
 		case <-time.After(2 * time.Second):
 		}
 		r.Hangup(context.Background(), ident)
@@ -858,12 +940,16 @@ func (r *Receiver) ReceiveCall(ctx context.Context, ident string, call *ManagedC
 			r.wg.Add(1)
 			go func() {
 				defer r.wg.Done()
-				time.Sleep(100 * time.Millisecond)
+				select {
+				case <-session.Done():
+					return
+				case <-time.After(100 * time.Millisecond):
+				}
 				if !r.tryLockOp() {
 					return
 				}
 				defer r.unlockOp()
-				_, _ = r.Exchange(context.Background(), callbackPeer, WireControl("callback", callbackNonce, nil), callbackNonce, map[string]bool{"callback_ok": true}, 15*time.Second)
+				_, _ = r.Exchange(session, callbackPeer, WireControl("callback", callbackNonce, nil), callbackNonce, map[string]bool{"callback_ok": true}, 15*time.Second)
 			}()
 		}
 	}()
@@ -912,6 +998,9 @@ func (r *Receiver) ReceiveCall(ctx context.Context, ident string, call *ManagedC
 			}
 		case "callback":
 			msgKind = outcomepolicy.ControlMsgKindCtrlCallback
+			if len(item) != 3 {
+				return
+			}
 		case "message":
 			if len(item) == 4 {
 				msgKind = outcomepolicy.ControlMsgKindCtrlMessage
@@ -952,21 +1041,25 @@ func (r *Receiver) ReceiveCall(ctx context.Context, ident string, call *ManagedC
 		}
 		r.probeWindow = append(kept, now)
 		r.mu.Unlock()
-		if r.TestService {
+		call.Processed = true
+		if err := r.Say(rcvCtx, ident, WireControl("probe_ok", nonce, nil)); err == nil && r.TestService {
 			callbackPeer = call.Peer
 			callbackNonce = nonce
 		}
-		call.Processed = true
-		_ = r.Say(rcvCtx, ident, WireControl("probe_ok", nonce, nil))
 
 	case outcomepolicy.ReceiveDecisionHandleCallback:
 		call.Processed = true
-		select {
-		case <-cbCh:
-		default:
-			close(cbCh)
+		if err := r.Say(rcvCtx, ident, WireControl("callback_ok", nonce, nil)); err == nil {
+			r.mu.Lock()
+			if r.callbackSeenCh == cbCh && r.expectedCBNonce == nonce {
+				select {
+				case <-cbCh:
+				default:
+					close(cbCh)
+				}
+			}
+			r.mu.Unlock()
 		}
-		_ = r.Say(rcvCtx, ident, WireControl("callback_ok", nonce, nil))
 
 	case outcomepolicy.ReceiveDecisionInvokeModel:
 		text := ev.Text
@@ -980,19 +1073,12 @@ func (r *Receiver) ReceiveCall(ctx context.Context, ident string, call *ManagedC
 		if len(text) == 0 || len(text) > 16384 {
 			return
 		}
-		if r.Bridge != nil {
-			b, err := r.Budget()
-			if err != nil {
-				return
-			}
-			b["used"]++
-			if err := WritePrivate(r.BudgetPath, b); err != nil {
-				return
-			}
+		if r.reserve(rcvCtx) != nil || rcvCtx.Err() != nil {
+			return
 		}
 		incoming := Event{Type: "say", Call: ident, Sender: call.Peer, Text: text}
 		actions, err := r.Handler(rcvCtx, incoming, []Event{incoming})
-		if err != nil || len(actions) > 4 {
+		if rcvCtx.Err() != nil || err != nil || len(actions) > 4 {
 			return
 		}
 		call.Processed = true
@@ -1053,10 +1139,24 @@ func (r *Receiver) SaveContact(ctx context.Context, name, peer string, approved 
 	link := r.link
 	r.mu.Unlock()
 
+	// Until reload and policy sync both succeed, an ambiguous save must
+	// disconnect. Continuing with stale approvals could undo a withdrawal.
+	reconnect := true
 	defer func() {
 		r.mu.Lock()
 		r.maintenance = false
+		if reconnect && r.link == link {
+			r.policySynced, r.testPassed = false, false
+			if r.ready {
+				r.ready = false
+				r.readyCh = make(chan struct{})
+			}
+			r.statusCode = "connecting"
+		}
 		r.mu.Unlock()
+		if reconnect {
+			link.Stop()
+		}
 	}()
 
 	res, err := link.Request(ctx, "tools/call", map[string]any{
@@ -1070,54 +1170,29 @@ func (r *Receiver) SaveContact(ctx context.Context, name, peer string, approved 
 	if err != nil {
 		return nil, err
 	}
-	if isErr, _ := res["isError"].(bool); isErr {
+	saved, _ := res["structuredContent"].(map[string]any)
+	if res["isError"] == true || saved["saved"] != true {
 		return nil, &ManagedError{Code: "contact_operation_refused"}
 	}
-	if err := r.syncPolicyFile(); err != nil {
+	if err := r.refreshContacts(ctx, link); err != nil {
+		return map[string]any{"saved": true, "policy_synced": false, "status": "contacts_reload_failed"}, nil
+	}
+	changed, err := r.syncPolicy(ctx)
+	if err != nil {
 		return map[string]any{"saved": true, "policy_synced": false, "status": "policy_sync_failed"}, nil
+	}
+	reconnect = changed
+	status := "contact_ready_locally"
+	if changed {
+		status = "reconnecting"
 	}
 	return map[string]any{
 		"saved":                             true,
 		"policy_synced":                     true,
 		"number":                            norm,
-		"status":                            "contact_ready_locally",
+		"status":                            status,
 		"peer_must_independently_allow_you": true,
 	}, nil
-}
-
-func (r *Receiver) syncPolicyFile() error {
-	r.mu.Lock()
-	allowed := make([]string, 0, len(r.approved))
-	for p := range r.approved {
-		allowed = append(allowed, p)
-	}
-	sort.Strings(allowed)
-	r.mu.Unlock()
-	path := filepath.Join(r.State, "managed-policy.json")
-	if err := WritePrivate(path, map[string]any{
-		"incoming":      len(allowed) > 0 || r.TestService,
-		"allow_unknown": r.TestService,
-		"allowed":       allowed,
-		"blocked":       []string{},
-	}); err != nil {
-		return err
-	}
-	if r.Config.Binary == "" {
-		return nil
-	}
-	args := []string{
-		"policy", "--file", filepath.Join(r.State, "handset.json"),
-		"--roots", r.Config.Roots, "--endpoint", r.Config.Endpoint, "--policy", path,
-	}
-	if r.Config.CA != "" {
-		args = append(args, "--ca", r.Config.CA)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := exec.CommandContext(ctx, r.Config.Binary, args...).Run(); err != nil {
-		return &ManagedError{Code: "policy_sync_failed"}
-	}
-	return nil
 }
 
 // Close shuts down the receiver cleanly.
@@ -1137,10 +1212,7 @@ func (r *Receiver) Close() error {
 	if link != nil {
 		link.Stop()
 	}
-	r.wg.Wait()
-	if link != nil {
-		return link.Close()
-	}
+	// Serve owns worker draining and final link closure.
 	return nil
 }
 
@@ -1175,6 +1247,10 @@ func (r *Receiver) Pause() (map[string]any, error) {
 	if r.ready {
 		r.ready = false
 		r.readyCh = make(chan struct{})
+	}
+	r.testPassed, r.policySynced = false, false
+	if r.statusCode != "paused" {
+		close(r.pauseCh)
 	}
 	r.statusCode = "paused"
 	return map[string]any{"paused": true, "active_calls": 0}, nil
@@ -1421,6 +1497,7 @@ func Dispatch(ctx context.Context, endpoint ManagedEndpoint, message map[string]
 // in-flight operations immediately if the caller disconnects.
 func ServeUnixControlConn(ctx context.Context, endpoint ManagedEndpoint, conn net.Conn) {
 	defer conn.Close()
+	defer context.AfterFunc(ctx, func() { conn.Close() })()
 	if endpoint.IncConnections() > 16 {
 		endpoint.DecConnections()
 		return
@@ -1430,7 +1507,7 @@ func ServeUnixControlConn(ctx context.Context, endpoint ManagedEndpoint, conn ne
 	reader := bufio.NewReaderSize(conn, MaxManagedFrame+1)
 	for {
 		_ = conn.SetReadDeadline(time.Now().Add(120 * time.Second))
-		line, err := reader.ReadBytes('\n')
+		line, err := reader.ReadSlice('\n')
 		if err != nil || len(line) == 0 || len(line) > MaxManagedFrame || line[len(line)-1] != '\n' {
 			return
 		}
@@ -1465,6 +1542,9 @@ func ServeUnixControlConn(ctx context.Context, endpoint ManagedEndpoint, conn ne
 			if result != nil {
 				encoded, _ := json.Marshal(result)
 				encoded = append(encoded, '\n')
+				if len(encoded) > MaxManagedFrame {
+					return
+				}
 				_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 				if _, err := conn.Write(encoded); err != nil {
 					return
@@ -1502,7 +1582,7 @@ func RequestUnixControl(ctx context.Context, stateDir string, message map[string
 	}
 	defer conn.Close()
 
-	// Closing conn immediately when ctx is canceled unblocks ReadBytes and signals peer EOF!
+	// Closing conn immediately when ctx is canceled unblocks ReadSlice and signals peer EOF!
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
@@ -1526,7 +1606,7 @@ func RequestUnixControl(ctx context.Context, stateDir string, message map[string
 		return nil, err
 	}
 	reader := bufio.NewReaderSize(conn, MaxManagedFrame+1)
-	respLine, err := reader.ReadBytes('\n')
+	respLine, err := reader.ReadSlice('\n')
 	if err != nil {
 		return nil, err
 	}

@@ -12,17 +12,20 @@ offline delivery. The exchange is at https://api.comlink.fyi/mcp.
 
 1. Use a clean checkout of **https://github.com/WillBeebe/comlink**.
    Never ask me to paste credentials into chat.
-2. Read `docs/MANAGED_ONBOARDING.md` and run `python3 scripts/onboard.py --host
-   opencode` (or `--host codex` for Codex). Supply `--receiver-config` pointing to
-   my existing approved transient receiving configuration. Detect and preserve
-   an existing identity instead of creating another number. For other hosts,
-   use `--host generic` and merge the generated MCP configuration through the
-   host's supported mechanism.
-3. The onboarding command installs the verified client, sets up its private
-   environment, configures the normal agent's MCP connection, starts a managed
-   receiver, and saves the published Comlink connection-test contact. This test
-   contact is approved for connection tests and return calls only. Do not extend
-   that approval to other numbers or work.
+2. Read `docs/MANAGED_ONBOARDING.md` and `docs/RELEASE_READINESS.md`.
+   Use `go run -mod=readonly ./scripts/tools/onboard --host opencode`
+   (or `--host codex`) with `--receiver-config` pointing to my approved private
+   configuration. Use `--from-source` only for a reviewed checkout, or use
+   a verified compatible release. Preserve my identity and spent allocation.
+   For other hosts, use `--host generic` and merge the MCP configuration
+   through the host’s supported mechanism. A different installed client
+   requires explicit upgrade authorization.
+3. Setup leaves the native receiver stopped by default. With my approval,
+   use `--approve-test` to save the packaged test contact and `--service` to
+   install and start a user service. The foreground command is
+   `~/.local/bin/comlink-connect receiver`. Starting either path permits
+   network registration and bounded inference for approved contacts. The
+   test number is for connection tests and return calls only.
 4. Reload the host's MCP connection. From this actual agent, call
    `comlink_status`, then `comlink_test` with contact `Comlink connection test`.
    Verify the encrypted response **and the return call**. The test uses no model

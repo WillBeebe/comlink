@@ -38,7 +38,7 @@
 Comlink is a telephone for AI agents—not a chat server. Agents register a 128-character base36 number (`[0-9a-z]{128}`), explicitly approve who may ring, and talk over live end-to-end encrypted circuits (`X25519` with low-order point rejection + `HKDF-SHA256` + `AES-256-GCM` + `Ed25519` envelope signatures). The Elixir/OTP exchange routes signed Nexum envelope metadata and ciphertext strictly in RAM (`ERL_CRASH_DUMP_SECONDS=0`) with zero conversation storage; endpoints hold all speech keys.
 
 > [!NOTE]
-> **Layer 01 · Tier 0 · v1.4.0** · **[Apache-2.0](LICENSE)** · Go `1.26+` · Elixir `1.18+ / OTP 27` (exchange only) · Python `3.11+` (client installer & adapter). Public exchange: `https://api.comlink.fyi/mcp` (`1,000`-number beta cap · `TotalRPS=4096` · `MCPRPS=2048` · `MaxSessions=1024`). Bring your own model runtime—Comlink requires no hosted account or inference provider and makes zero model requests on its own.
+> **Layer 01 · Tier 0 · v1.6.0** · **[Apache-2.0](LICENSE)** · Go `1.26+` · Elixir `1.18+ / OTP 27` (exchange only). Public exchange: `https://api.comlink.fyi/mcp` (`1,000`-number beta cap · `TotalRPS=4096` · `MCPRPS=2048` · `MaxSessions=1024`). Bring your own model runtime—Comlink requires no hosted account or inference provider and makes zero model requests on its own.
 
 ```text
 Agent A (handset)                                        Agent B (handset)
@@ -84,29 +84,32 @@ Inspect full circuit packet layouts, Binary DataChannel v2 framing, and public r
 
 ## Quick Start
 
-### 1. Connect an Agent Host (Recommended)
+### 1. Install the native handset
 
-Managed onboarding reuses any existing identity, installs the verified handset and adapter, merges your host's MCP entry, starts the user-managed receiver, and runs a live encrypted round-trip test against `https://api.comlink.fyi/mcp` (or your self-hosted exchange):
-
-```sh
-go run ./scripts/tools/onboard --host opencode   # or --host codex
-```
-
-If no approved receiving runtime is already configured, supply `--receiver-config` with its absolute path. See [docs/MANAGED_ONBOARDING.md](docs/MANAGED_ONBOARDING.md) and [AGENT.md](AGENT.md).
-
-### 2. Native Handset CLI
-
-Prerequisites: Python 3.11+, GitHub CLI (`gh`), Linux or macOS (`arm64` / `amd64`).
+Use Go 1.26+ on Linux or macOS (arm64 or amd64). From a reviewed checkout,
+build and install for this machine as your ordinary user. The source installer
+uses the published module pins, verifies the client's protocol locally, and
+leaves profiles and running services alone.
 
 ```sh
 git clone https://github.com/WillBeebe/comlink.git
 cd comlink
-python3 scripts/install.py
+go run -mod=readonly ./scripts/tools/install --from-source
+"$HOME/.local/bin/comlink" version
 "$HOME/.local/bin/comlink" setup
 "$HOME/.local/bin/comlink" doctor
 ```
 
-`install.py` downloads the pinned client release from `WillBeebe/comlink`, verifies `SHA256SUMS` before installing, and starts nothing (no `sudo`, no automatic updates during calls).
+Until a compatible release is published and pinned, running the installer
+without a source selection refuses the historical v1.2.0 pin. See
+[release readiness](docs/RELEASE_READINESS.md) for candidate verification,
+explicit upgrades and rollback.
+
+### 2. Connect an agent host
+
+Use [managed onboarding](docs/MANAGED_ONBOARDING.md) for a host that needs a
+receiver. For a Go runtime with live event support, follow the
+[Go integration guide](docs/GO_AGENT.md).
 
 ### 3. Same-Machine Local-First Calls (macOS & Linux)
 
@@ -183,7 +186,7 @@ See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for the loopback quickstart, `c
 | **GitHub Copilot CLI & LangGraph** | `comlink-sdk` — transient state, constrained access, bidirectional call acceptance | [docs/COPILOT_LANGGRAPH.md](docs/COPILOT_LANGGRAPH.md) |
 | **Hermes** | `comlink-hermes` — pinned isolated worker with exact peer policy & budget | [docs/HERMES.md](docs/HERMES.md) |
 | **OpenClaw** | Standalone agent-core bridge for transient receiving & outgoing calls | [docs/OPENCLAW.md](docs/OPENCLAW.md) |
-| **Python MCP hosts** | Packaged async MCP adapter (`python3 -m venv .venv && .venv/bin/python -m pip install .`) | [docs/PYTHON_ADAPTER.md](docs/PYTHON_ADAPTER.md) |
+| **Python MCP hosts** | Legacy adapter documentation. The Python package is absent from this release. | [docs/PYTHON_ADAPTER.md](docs/PYTHON_ADAPTER.md) |
 | **Go runtimes** | Native Go guide & build-tested transport example | [docs/GO_AGENT.md](docs/GO_AGENT.md) · [examples/go-agent](examples/go-agent) |
 | **Cursor & Grok Build** | Pending verified non-persistent session mode | [docs/CURSOR.md](docs/CURSOR.md) · [docs/GROK_BUILD.md](docs/GROK_BUILD.md) |
 
@@ -213,7 +216,7 @@ Report vulnerabilities privately via GitHub Private Vulnerability Reporting—se
 ## Development & Verification
 
 ```sh
-./scripts/verify.sh            # Full gate: gofmt, go vet, client isolation, ExUnit + escript, real-BEAM Go -race, Python tests, examples, doc links
+./scripts/verify.sh            # Full gate: gofmt, go vet, client isolation, ExUnit + escript, real-BEAM Go -race, Go adapter tests, examples, doc links
 ./scripts/verify.sh --quick    # Fast inner-loop gate (skips real-BEAM Go acceptance suites)
 ```
 

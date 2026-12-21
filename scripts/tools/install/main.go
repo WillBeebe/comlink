@@ -1,9 +1,9 @@
-// Command install installs the pinned Comlink client, or explicitly selects the newest non-draft release.
+// Command install installs a verified release, a pinned local candidate, or a
+// native build of an explicitly trusted source checkout.
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -14,8 +14,10 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
-	"syscall"
+	"time"
 
+	"github.com/WillBeebe/comlink/internal/clientversion"
+	"github.com/WillBeebe/comlink/scripts/internal/clientrelease"
 	"github.com/WillBeebe/comlink/scripts/policy"
 )
 
@@ -34,29 +36,10 @@ var (
 	pinRe         = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
-type releaseLock struct {
-	Tag            string `json:"tag"`
-	ManifestSHA256 string `json:"manifest_sha256"`
-}
-
 type ghRelease struct {
 	TagName string `json:"tag_name"`
 	Draft   bool   `json:"draft"`
 	Body    string `json:"body"`
-}
-
-type releaseMeta struct {
-	EventVersion       int  `json:"event_version"`
-	ClientOnlyCommands bool `json:"client_only_commands"`
-}
-
-func sha256File(path string) (string, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:]), nil
 }
 
 func currentPlatform(goos, goarch string) (policy.Platform, string) {
@@ -94,20 +77,21 @@ func findRepoRoot(explicit string) (string, error) {
 	}
 }
 
-func verifyStage(directory, pin, asset string) error {
+func verifyStage(directory, asset string, lock clientrelease.Lock) error {
 	sumsPath := filepath.Join(directory, "SHA256SUMS")
-	st, err := os.Stat(sumsPath)
+	st, err := os.Lstat(sumsPath)
 	if err != nil {
 		return err
 	}
-	sumsDigest, err := sha256File(sumsPath)
+	if !st.Mode().IsRegular() || st.Size() > 16384 {
+		return evalManifestError(false, false, false, false, false, false)
+	}
+	sumsDigest, err := clientrelease.SHA256File(sumsPath)
 	if err != nil {
 		return err
 	}
-	sizeOK := st.Size() <= 16384
-	pinMatches := sumsDigest == pin
-	if !sizeOK || !pinMatches {
-		return evalManifestError(sizeOK, pinMatches, false, false, false, false)
+	if sumsDigest != lock.ManifestSHA256 {
+		return evalManifestError(true, false, false, false, false, false)
 	}
 
 	rawSums, err := os.ReadFile(sumsPath)
@@ -157,7 +141,7 @@ func verifyStage(directory, pin, asset string) error {
 			artifactsVerified = false
 			break
 		}
-		got, err := sha256File(p)
+		got, err := clientrelease.SHA256File(p)
 		if err != nil || got != entries[name] {
 			artifactsVerified = false
 			break
@@ -167,7 +151,7 @@ func verifyStage(directory, pin, asset string) error {
 		return evalManifestError(true, true, true, false, false, false)
 	}
 
-	var meta releaseMeta
+	var meta clientrelease.Metadata
 	metaRaw, err := os.ReadFile(filepath.Join(directory, "release.json"))
 	if err != nil {
 		return err
@@ -175,7 +159,21 @@ func verifyStage(directory, pin, asset string) error {
 	if err := json.Unmarshal(metaRaw, &meta); err != nil {
 		return err
 	}
-	return evalManifestError(true, true, true, true, meta.EventVersion == 1, meta.ClientOnlyCommands)
+	if err := evalManifestError(true, true, true, true, meta.EventVersion == 1, meta.ClientOnlyCommands); err != nil {
+		return err
+	}
+	if lock.Tag != "v"+meta.Version || meta.Protocol != clientversion.Current(meta.Version).Protocol {
+		return fmt.Errorf("incompatible release %s. Check its version and native protocol support", lock.Tag)
+	}
+	if len(meta.Artifacts) != len(supportedAssets) {
+		return errors.New("incomplete release artifact table")
+	}
+	for name := range supportedAssets {
+		if meta.Artifacts[name] != entries[name] {
+			return fmt.Errorf("release metadata disagrees with SHA256SUMS for %s", name)
+		}
+	}
+	return nil
 }
 
 func evalManifestError(sizeOK, pinMatches, filesExact, artifactsVerified, eventVersionOne, clientOnly bool) error {
@@ -190,250 +188,257 @@ func evalManifestError(sizeOK, pinMatches, filesExact, artifactsVerified, eventV
 	return nil
 }
 
-func isRegularOwnedSafeExecutable(info os.FileInfo, euid int) bool {
-	if !info.Mode().IsRegular() {
-		return false
-	}
-	perm := info.Mode().Perm()
-	if perm&0o022 != 0 || perm&0o111 == 0 {
-		return false
-	}
-	if st, ok := info.Sys().(*syscall.Stat_t); ok {
-		return int(st.Uid) == euid
-	}
-	return true
-}
-
-func isSafeParentDir(path string, euid int) bool {
-	lst, err := os.Lstat(path)
-	if os.IsNotExist(err) {
-		return true
-	}
-	if err != nil {
-		return false
-	}
-	if lst.Mode()&os.ModeSymlink != 0 || !lst.IsDir() {
-		return false
-	}
-	if lst.Mode().Perm()&0o022 != 0 {
-		return false
-	}
-	if st, ok := lst.Sys().(*syscall.Stat_t); ok {
-		return int(st.Uid) == euid
-	}
-	return true
-}
-
-func reuseOrUpgradeExisting(target, artifact string, reuse, upgrade bool, euid int) (string, error) {
-	lst, err := os.Lstat(target)
-	if err != nil {
-		return "", err
-	}
-	isSymlink := lst.Mode()&os.ModeSymlink != 0
-	safe := !isSymlink && isRegularOwnedSafeExecutable(lst, euid)
-	var sameDigest bool
-	var oldDigest string
-	if safe {
-		oldDigest, err = sha256File(target)
-		if err != nil {
-			return "", err
-		}
-		artDigest, err := sha256File(artifact)
-		if err != nil {
-			return "", err
-		}
-		sameDigest = oldDigest == artDigest
-	}
-
-	action, err := policy.EvaluateExistingTarget(true, isSymlink, safe, sameDigest, reuse, upgrade)
-	if err != nil {
-		return "", err
-	}
-	switch action.Tag() {
-	case policy.TargetActionTagTargetReuseExisting:
-		return "reused", nil
-	case policy.TargetActionTagTargetUpgradeExisting:
-		backup := filepath.Join(filepath.Dir(target), "comlink.previous-"+oldDigest[:16])
-		if blst, err := os.Lstat(backup); err == nil {
-			if blst.Mode()&os.ModeSymlink != 0 {
-				return "", errors.New("rollback executable conflicts")
-			}
-			bd, err := sha256File(backup)
-			if err != nil || bd != oldDigest {
-				return "", errors.New("rollback executable conflicts")
-			}
-		} else if os.IsNotExist(err) {
-			if err := os.Link(target, backup); err != nil {
-				return "", err
-			}
-		} else {
-			return "", err
-		}
-		curDigest, err := sha256File(target)
-		if err != nil || curDigest != oldDigest {
-			return "", errors.New("installed client changed during upgrade")
-		}
-		if err := os.Chmod(artifact, 0o755); err != nil {
-			return "", err
-		}
-		if err := os.Rename(artifact, target); err != nil {
-			return "", err
-		}
-		return "upgraded", nil
-	default:
-		reason, _ := action.TargetRefuseReason()
-		return "", errors.New(reason.String())
-	}
-}
-
-func parseLatestRelease(raw []byte) (releaseLock, error) {
+func parseLatestRelease(raw []byte) (clientrelease.Lock, error) {
 	var releases []ghRelease
 	if err := json.Unmarshal(raw, &releases); err != nil {
-		return releaseLock{}, err
+		return clientrelease.Lock{}, err
 	}
 	for _, r := range releases {
 		if r.Draft {
 			continue
 		}
-		matches := manifestPinRe.FindAllStringSubmatch(r.Body, -1)
+		matches := manifestPinRe.FindAllStringSubmatch(strings.ReplaceAll(r.Body, "\r\n", "\n"), -1)
 		if len(matches) != 1 {
-			return releaseLock{}, errors.New("release lacks one authenticated manifest pin")
+			return clientrelease.Lock{}, errors.New("release lacks one authenticated manifest pin")
 		}
-		return releaseLock{Tag: r.TagName, ManifestSHA256: matches[0][1]}, nil
+		return clientrelease.Lock{Tag: r.TagName, ManifestSHA256: matches[0][1]}, nil
 	}
-	return releaseLock{}, errors.New("no release available")
+	return clientrelease.Lock{}, errors.New("no release available")
 }
 
-func runInstall(root string, reuse, upgrade, latest bool) error {
+type installOptions struct {
+	root, home, candidate, manifestSHA string
+	fromSource, latest, reuse, upgrade bool
+}
+
+func (o installOptions) validate() error {
+	if (o.latest && (o.fromSource || o.candidate != "")) || (o.fromSource && o.candidate != "") {
+		return errors.New("select only one of --from-source, --candidate or --latest")
+	}
+	if o.candidate != "" && !pinRe.MatchString(o.manifestSHA) {
+		return errors.New("--candidate requires a trusted --manifest-sha256 digest")
+	}
+	if o.candidate == "" && o.manifestSHA != "" {
+		return errors.New("--manifest-sha256 requires --candidate")
+	}
+	return nil
+}
+
+// The candidate directory is a transport, never the source of the trust pin.
+func readLock(path string) (clientrelease.Lock, error) {
+	var lock clientrelease.Lock
+	raw, err := readRegular(path, 16384)
+	if err != nil {
+		return lock, err
+	}
+	if err := json.Unmarshal(raw, &lock); err != nil {
+		return lock, err
+	}
+	return lock, nil
+}
+
+func readRegular(path string, max int64) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > max {
+		return nil, fmt.Errorf("unexpected file or size for %s", filepath.Base(path))
+	}
+	return os.ReadFile(path)
+}
+
+func (o installOptions) resolveRelease() (clientrelease.Lock, error) {
+	if o.candidate != "" {
+		lock, err := readLock(filepath.Join(o.candidate, "candidate-release-lock.json"))
+		if err != nil {
+			return lock, err
+		}
+		if lock.ManifestSHA256 != o.manifestSHA {
+			return lock, errors.New("candidate lock differs from the trusted manifest digest")
+		}
+		return lock, nil
+	}
+	if !o.latest {
+		return readLock(filepath.Join(o.root, "release-lock.json"))
+	}
+	out, err := exec.Command("gh", "api", fmt.Sprintf("repos/%s/releases?per_page=20", repoSlug)).Output()
+	if err != nil {
+		return clientrelease.Lock{}, err
+	}
+	return parseLatestRelease(out)
+}
+
+func (o installOptions) stage(stage, asset string, lock clientrelease.Lock) error {
+	if o.fromSource {
+		m, notices, err := clientrelease.Prepare(o.root, clientversion.Source)
+		if err != nil {
+			return err
+		}
+		if err := m.Build(o.root, stage, runtime.GOOS, runtime.GOARCH); err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(stage, "THIRD_PARTY_NOTICES.txt"), notices, 0o644)
+	}
+	files := []string{"SHA256SUMS", asset, "release.json", "THIRD_PARTY_NOTICES.txt"}
+	if o.candidate != "" {
+		// Copy, then verify the private copy. Never modify or run a file in a
+		// caller-supplied candidate directory.
+		for _, name := range files {
+			raw, err := readRegular(filepath.Join(o.candidate, name), 100_000_000)
+			if err != nil {
+				return err
+			}
+			if err := os.WriteFile(filepath.Join(stage, name), raw, 0o644); err != nil {
+				return err
+			}
+		}
+	} else {
+		args := []string{"release", "download", lock.Tag, "--repo", repoSlug, "--dir", stage}
+		for _, name := range files {
+			args = append(args, "--pattern", name)
+		}
+		dl := exec.Command("gh", args...)
+		dl.Stdout, dl.Stderr = os.Stdout, os.Stderr
+		if err := dl.Run(); err != nil {
+			return err
+		}
+	}
+	return verifyStage(stage, asset, lock)
+}
+
+// Only probe a binary built locally or verified against an independent pin.
+// A valid checksum alone says nothing about the client's protocol support.
+func verifyBinary(path, version string) error {
+	if err := os.Chmod(path, 0o755); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "version")
+	cmd.Dir = filepath.Dir(path)
+	cmd.Env = []string{"HOME=" + cmd.Dir}
+	raw, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("handset version check failed: %w", err)
+	}
+	var info clientversion.Info
+	if err := json.Unmarshal(raw, &info); err != nil || info != clientversion.Current(version) {
+		return errors.New("handset version or native protocol differs from the expected release")
+	}
+	return nil
+}
+
+var legacyTag = regexp.MustCompile(`^v1\.[0-4]\.`)
+
+func runInstall(o installOptions) error {
+	if err := o.validate(); err != nil {
+		return err
+	}
 	euid := os.Geteuid()
 	plat, asset := currentPlatform(runtime.GOOS, runtime.GOARCH)
 	platformOK, err := policy.PlatformSupported(plat)
 	if err != nil {
 		return err
 	}
-	_, ghErr := exec.LookPath("gh")
-	hasGH := ghErr == nil
-
-	var lock releaseLock
-	if !latest {
-		rawLock, err := os.ReadFile(filepath.Join(root, "release-lock.json"))
-		if err != nil {
-			return err
-		}
-		if err := json.Unmarshal(rawLock, &lock); err != nil {
-			return err
-		}
-	} else if hasGH {
-		out, err := exec.Command("gh", "api", fmt.Sprintf("repos/%s/releases?per_page=20", repoSlug)).Output()
-		if err != nil {
-			return err
-		}
-		lock, err = parseLatestRelease(out)
+	if o.home == "" {
+		o.home, err = os.UserHomeDir()
 		if err != nil {
 			return err
 		}
 	}
-
-	pinValid := tagRe.MatchString(lock.Tag) && pinRe.MatchString(lock.ManifestSHA256)
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
+	if !filepath.IsAbs(o.home) {
+		return errors.New("install home must be absolute")
 	}
-	localDir := filepath.Join(home, ".local")
+	localDir := filepath.Join(o.home, ".local")
 	binDir := filepath.Join(localDir, "bin")
-	parentSafe := isSafeParentDir(home, euid) && isSafeParentDir(localDir, euid) && isSafeParentDir(binDir, euid)
+	parentSafe := clientrelease.IsSafeParentDir(o.home) && clientrelease.IsSafeParentDir(localDir) && clientrelease.IsSafeParentDir(binDir)
+	if euid == 0 || !platformOK || !parentSafe {
+		return errors.New("install as an ordinary user on a supported platform with safe, owned parent directories")
+	}
+	var lock clientrelease.Lock
+	version, label := clientversion.Source, "local source v"+clientversion.Source
+	if !o.fromSource {
+		lock, err = o.resolveRelease()
+		if err != nil {
+			return err
+		}
+		pinValid := tagRe.MatchString(lock.Tag) && pinRe.MatchString(lock.ManifestSHA256)
+		if o.candidate != "" {
+			if !pinValid {
+				return errors.New("invalid candidate pin")
+			}
+		} else {
+			if legacyTag.MatchString(lock.Tag) {
+				return fmt.Errorf("%s predates native V3 support. Use --from-source from a reviewed checkout or --candidate with a trusted --manifest-sha256", lock.Tag)
+			}
+			_, ghErr := exec.LookPath("gh")
+			precheck, err := policy.EvaluateInstallPrecheck(false, platformOK, ghErr == nil, pinValid, parentSafe)
+			if err != nil {
+				return err
+			}
+			if precheck.Tag() == policy.InstallVerdictTagInstallRefuse {
+				reason, _ := precheck.InstallRefuseReason()
+				return errors.New(reason.String())
+			}
+		}
+		version, label = strings.TrimPrefix(lock.Tag, "v"), lock.Tag
+	}
 
-	precheck, err := policy.EvaluateInstallPrecheck(euid == 0, platformOK, hasGH, pinValid, parentSafe)
-	if err != nil {
+	target := filepath.Join(binDir, "comlink")
+	if err := clientrelease.CheckTarget(target, o.reuse, o.upgrade); err != nil {
 		return err
 	}
-	if precheck.Tag() == policy.InstallVerdictTagInstallRefuse {
-		reason, _ := precheck.InstallRefuseReason()
-		return errors.New(reason.String())
-	}
-
 	if err := os.MkdirAll(binDir, 0o700); err != nil {
 		return err
 	}
-	target := filepath.Join(binDir, "comlink")
-	targetExists := false
-	targetSymlink := false
-	if lst, err := os.Lstat(target); err == nil {
-		targetExists = true
-		targetSymlink = lst.Mode()&os.ModeSymlink != 0
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	preTarget, err := policy.EvaluateExistingTarget(targetExists, targetSymlink, true, true, reuse, upgrade)
-	if err != nil {
-		return err
-	}
-	if preTarget.Tag() == policy.TargetActionTagTargetRefuse {
-		reason, _ := preTarget.TargetRefuseReason()
-		return errors.New(reason.String())
-	}
-
 	stage, err := os.MkdirTemp(binDir, ".comlink-install-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(stage)
-
-	dl := exec.Command("gh", "release", "download", lock.Tag,
-		"--repo", repoSlug, "--dir", stage,
-		"--pattern", "SHA256SUMS",
-		"--pattern", asset,
-		"--pattern", "release.json",
-		"--pattern", "THIRD_PARTY_NOTICES.txt")
-	dl.Stdout = os.Stdout
-	dl.Stderr = os.Stderr
-	if err := dl.Run(); err != nil {
-		return err
-	}
-
-	if err := verifyStage(stage, lock.ManifestSHA256, asset); err != nil {
+	if err := o.stage(stage, asset, lock); err != nil {
 		return err
 	}
 	stagedAsset := filepath.Join(stage, asset)
-	if _, err := os.Lstat(target); err == nil {
-		outcome, err := reuseOrUpgradeExisting(target, stagedAsset, reuse, upgrade, euid)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("%s verified %s: %s; identity preserved, running calls uninterrupted.\n",
-			strings.ToUpper(outcome[:1])+outcome[1:], lock.Tag, target)
-		return nil
-	}
-
-	if err := os.Chmod(stagedAsset, 0o755); err != nil {
+	if err := verifyBinary(stagedAsset, version); err != nil {
 		return err
 	}
-	// Exclusive creation: never overwrite an existing client, even in a race.
-	if err := os.Link(stagedAsset, target); err != nil {
+	if err := os.Rename(filepath.Join(stage, "THIRD_PARTY_NOTICES.txt"), filepath.Join(stage, clientrelease.NoticesName)); err != nil {
 		return err
 	}
-	notices := filepath.Join(binDir, "comlink-THIRD_PARTY_NOTICES.txt")
-	if _, err := os.Stat(notices); os.IsNotExist(err) {
-		_ = os.Link(filepath.Join(stage, "THIRD_PARTY_NOTICES.txt"), notices)
+	outcome, err := clientrelease.Activate(target, stagedAsset, o.reuse, o.upgrade)
+	if err != nil {
+		return err
 	}
-	fmt.Printf("Installed %s: %s\nNext: %s setup\nThen: %s doctor\nNo enrollment, provider calls, or background services were started.\n",
-		lock.Tag, target, target, target)
+	fmt.Printf("%s %s at %s\n", outcome, label, target)
 	return nil
 }
 
 func main() {
-	upgrade := flag.Bool("upgrade", false, "atomically install the reviewed pin, retaining the previous executable")
-	reuse := flag.Bool("reuse", false, "verify and reuse an already installed identical pinned handset")
-	latest := flag.Bool("latest", false, "explicitly select newest non-draft release instead of repository pin")
-	rootFlag := flag.String("root", "", "repository root containing release-lock.json (default: auto-detected)")
+	var opts installOptions
+	flag.BoolVar(&opts.upgrade, "upgrade", false, "atomically install the reviewed client, retaining the previous executable")
+	flag.BoolVar(&opts.reuse, "reuse", false, "reuse an already installed byte-identical client")
+	flag.BoolVar(&opts.latest, "latest", false, "explicitly select the newest non-draft release")
+	flag.BoolVar(&opts.fromSource, "from-source", false, "build this reviewed checkout for the host using published module pins")
+	flag.StringVar(&opts.candidate, "candidate", "", "local client release directory produced by scripts/tools/build")
+	flag.StringVar(&opts.manifestSHA, "manifest-sha256", "", "independently reviewed SHA-256 of the candidate SHA256SUMS")
+	flag.StringVar(&opts.home, "install-home", "", "absolute home directory for staging (defaults to your home)")
+	flag.StringVar(&opts.root, "root", "", "Comlink repository checkout (defaults to auto-detected)")
 	flag.Parse()
-
-	root, err := findRepoRoot(*rootFlag)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Comlink installation refused: %v\n", err)
-		os.Exit(1)
+	if flag.NArg() != 0 {
+		flag.Usage()
+		os.Exit(2)
 	}
-	if err := runInstall(root, *reuse, *upgrade, *latest); err != nil {
+	if opts.candidate == "" && !opts.latest {
+		root, err := findRepoRoot(opts.root)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Comlink installation refused: %v\n", err)
+			os.Exit(1)
+		}
+		opts.root = root
+	}
+	if err := runInstall(opts); err != nil {
 		fmt.Fprintf(os.Stderr, "Comlink installation refused: %v\n", err)
 		os.Exit(1)
 	}

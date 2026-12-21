@@ -24,7 +24,7 @@ You must have the right to submit your work under these terms. Preserve third-pa
    ```sh
    ./scripts/verify.sh
    ```
-   Or individually: `gofmt -l cmd internal`, `go vet ./cmd/... ./internal/...`, `(cd exchange && mix test && mix escript.build)`, `go test -race ./...`, and `PYTHONPATH=python python3 -m unittest discover -s tests`.
+   For a focused check, run `go test -mod=readonly -race ./adapter/... ./scripts/...`.
 4. Never commit real credentials, signing keys, host IPs, or operational topology. Use synthetic local fixtures.
 
 ## Security reports

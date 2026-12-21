@@ -45,7 +45,7 @@ if [ -f "$ROOT/exchange/comlink_switch" ]; then
 fi
 
 echo "==> [1/8] Go formatting (public packages, cmd, internal, media, decisions, obligations, scripts, examples, site)"
-unformatted="$(gofmt -l admission introduction delivery actioncard events handset cmd internal media decisions obligations scripts examples site)"
+unformatted="$(gofmt -l adapter admission introduction delivery actioncard events handset cmd internal media decisions obligations scripts examples site)"
 if [ -n "$unformatted" ]; then
   echo "unformatted Go files:" >&2
   echo "$unformatted" >&2
@@ -54,7 +54,7 @@ fi
 
 echo "==> [2/8] Go vet & package/client isolation checks"
 PUB_PKGS="./admission ./introduction ./delivery ./actioncard ./events ./handset"
-GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go vet $PUB_PKGS ./cmd/... ./internal/... ./media ./decisions ./obligations ./scripts/... ./site/...
+GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go vet $PUB_PKGS ./adapter/... ./cmd/... ./internal/... ./media ./decisions ./obligations ./scripts/... ./site/...
 for pkg in ./admission ./introduction ./delivery ./actioncard ./events ./obligations; do
   leaked="$(GOWORK=off go list -deps "$pkg" | grep -E '(github\.com/modelcontextprotocol/go-sdk|modernc\.org/sqlite|github\.com/WillBeebe/comlink/internal/)' || true)"
   if [ -n "$leaked" ]; then
@@ -97,9 +97,9 @@ if [ "$QUICK" -eq 0 ] && [ -z "$INTEROP_BIN" ] && [ "${COMLINK_INTEROP_ENABLE:-1
     echo "    (building v1.0.0 binary for cross-version interop check)"
     mkdir -p "$TMPBIN/v1.0.0-src"
     if git archive v1.0.0 | tar -x -C "$TMPBIN/v1.0.0-src"; then
-      if (cd "$TMPBIN/v1.0.0-src" && GOWORK=off GOPROXY=off GOFLAGS="-mod=readonly" go build -o "$TMPBIN/comlink-v1.0.0" ./cmd/comlink) 2>"$TMPBIN/interop-build.log"; then
+      if (cd "$TMPBIN/v1.0.0-src" && GOWORK=off GOPROXY=off GOFLAGS="-mod=readonly" go build -buildvcs=false -o "$TMPBIN/comlink-v1.0.0" ./cmd/comlink) 2>"$TMPBIN/interop-build.log"; then
         INTEROP_BIN="$TMPBIN/comlink-v1.0.0"
-      elif [ "${COMLINK_INTEROP_ENABLE:-0}" = "1" ] && [ "${GOPROXY:-}" != "off" ] && (cd "$TMPBIN/v1.0.0-src" && GOWORK=off GOFLAGS="-mod=readonly" go build -o "$TMPBIN/comlink-v1.0.0" ./cmd/comlink) 2>>"$TMPBIN/interop-build.log"; then
+      elif [ "${COMLINK_INTEROP_ENABLE:-0}" = "1" ] && [ "${GOPROXY:-}" != "off" ] && (cd "$TMPBIN/v1.0.0-src" && GOWORK=off GOFLAGS="-mod=readonly" go build -buildvcs=false -o "$TMPBIN/comlink-v1.0.0" ./cmd/comlink) 2>>"$TMPBIN/interop-build.log"; then
         INTEROP_BIN="$TMPBIN/comlink-v1.0.0"
       else
         echo "    (v1.0.0 interop binary unavailable offline; TestCrossVersionInterop will skip)"
@@ -108,23 +108,31 @@ if [ "$QUICK" -eq 0 ] && [ -z "$INTEROP_BIN" ] && [ "${COMLINK_INTEROP_ENABLE:-1
   else
     echo "    (git tag v1.0.0 absent; TestCrossVersionInterop will skip unless COMLINK_INTEROP_PREV_BIN is set)"
   fi
+  if [ "${COMLINK_INTEROP_ENABLE:-0}" = "1" ] && [ -z "$INTEROP_BIN" ]; then
+    echo "Required v1.0.0 interop binary unavailable" >&2
+    if [ -f "$TMPBIN/interop-build.log" ]; then
+      cat "$TMPBIN/interop-build.log" >&2
+    fi
+    exit 1
+  fi
 fi
 if [ "$QUICK" -eq 1 ]; then
   echo "    (--quick: running Go tests without COMLINK_TEST_SWITCH/COMLINK_TEST_CODEC or v1.0.0 build)"
   set +e
   COMLINK_INTEROP_PREV_BIN="$INTEROP_BIN" \
   COMLINK_INTEROP_ENABLE="${COMLINK_INTEROP_ENABLE:-0}" \
-  GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go test -race -count=1 -v -timeout=5m $PUB_PKGS ./cmd/... ./internal/... ./media ./decisions ./obligations > "$GO_LOG" 2>&1
+  GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go test -race -count=1 -v -timeout=5m $PUB_PKGS ./adapter/... ./cmd/... ./internal/... ./media ./decisions ./obligations > "$GO_LOG" 2>&1
   go_rc=$?
   set -e
 else
   set +e
   COMLINK_TEST_SWITCH="$TMPBIN/comlink_switch" \
   COMLINK_TEST_CODEC="$TMPBIN/comlink-exchange" \
+  COMLINK_INTEROP_V3_BIN="${COMLINK_INTEROP_V3_BIN:-$TMPBIN/comlink}" \
   COMLINK_INTEROP_PREV_BIN="$INTEROP_BIN" \
   COMLINK_INTEROP_ENABLE=0 \
   GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" \
-  go test -race -count=1 -v -timeout=10m $PUB_PKGS ./cmd/... ./internal/... ./media ./decisions ./obligations > "$GO_LOG" 2>&1
+  go test -race -count=1 -v -timeout=10m $PUB_PKGS ./adapter/... ./cmd/... ./internal/... ./media ./decisions ./obligations > "$GO_LOG" 2>&1
   go_rc=$?
   set -e
 fi
@@ -141,9 +149,11 @@ if [ "$go_rc" -ne 0 ]; then
 fi
 
 echo "==> [6/8] Go example suites"
-(cd "$ROOT/examples" && GOWORK=off GOFLAGS="" go test -count=1 ./... && GOWORK=off GOFLAGS="" go vet ./...)
+(cd "$ROOT/examples" && GOWORK=off GOFLAGS="-mod=readonly" go test -count=1 ./... && GOWORK=off GOFLAGS="-mod=readonly" go vet ./...)
 (
   cd "$ROOT/examples/go-agent"
+  # Exercise the public pins as well as the local candidate below.
+  GOWORK=off GOFLAGS="-mod=readonly" go test -count=1 ./...
   mkdir -p "$TMPBIN/go-agent-mod"
   cp go.mod "$TMPBIN/go-agent-mod/go.mod"
   [ -f go.sum ] && cp go.sum "$TMPBIN/go-agent-mod/go.sum" || true
@@ -159,8 +169,8 @@ echo "==> [6/8] Go example suites"
       GOWORK=off GOFLAGS="" go mod edit -modfile="$TMPBIN/go-agent-mod/go.mod" -replace="github.com/WillBeebe/nexum/v3=$nexum_repl"
     fi
   fi
-  GOWORK=off GOFLAGS="" go test -modfile="$TMPBIN/go-agent-mod/go.mod" -count=1 ./...
-  GOWORK=off GOFLAGS="" go vet -modfile="$TMPBIN/go-agent-mod/go.mod" ./...
+  GOWORK=off GOFLAGS="-mod=readonly" go test -modfile="$TMPBIN/go-agent-mod/go.mod" -count=1 ./...
+  GOWORK=off GOFLAGS="-mod=readonly" go vet -modfile="$TMPBIN/go-agent-mod/go.mod" ./...
 )
 
 echo "==> [7/8] Go scripts/tools, site, and Fari policy test suite"

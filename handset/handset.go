@@ -24,6 +24,7 @@ import (
 	"github.com/WillBeebe/comlink/admission"
 	"github.com/WillBeebe/comlink/delivery"
 	"github.com/WillBeebe/comlink/events"
+	"github.com/WillBeebe/comlink/internal/clientversion"
 	"github.com/WillBeebe/comlink/introduction"
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/nex"
@@ -33,7 +34,7 @@ import (
 // Version is the default Comlink handset implementation version reported in
 // MCP server handshakes unless overridden via handsetmcp.ServeOptions.Version
 // (which cmd/comlink sets from its -ldflags-injected main.version).
-var Version = "1.4.0"
+var Version = clientversion.Source
 
 const (
 	DefaultMaxCalls          = 1

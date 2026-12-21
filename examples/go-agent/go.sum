@@ -1,7 +1,7 @@
-github.com/WillBeebe/comlink v1.4.1-0.20261218065531-a5cad0fab3ff h1:EGoTWizoWBj47/C+sbRB6HF2UaV2P6iJFWSropyDkk0=
-github.com/WillBeebe/comlink v1.4.1-0.20261218065531-a5cad0fab3ff/go.mod h1:j0YG5iVEdL7XAw3gI8JnTcBWTP+ckZ5SczQBiYAL78g=
-github.com/WillBeebe/nexum/v3 v3.5.1-0.20261218065237-0803000bdab0 h1:3CViZELBkzvtgISxvaoxLzaXtjdrMEOwtKUs4xJjiVA=
-github.com/WillBeebe/nexum/v3 v3.5.1-0.20261218065237-0803000bdab0/go.mod h1:WBF1+VwuOPjmHy+Og6cBJx82S794AGS9+gN+9pARu5E=
+github.com/WillBeebe/comlink v1.5.0 h1:AXkkUuirRwyaVT6aIv7qh7mdqPxp2t2crB56Ueuzj5g=
+github.com/WillBeebe/comlink v1.5.0/go.mod h1:XtWT2ng+4aRWWRT8at5MYizQlHXqi+bz3EJndURkTc4=
+github.com/WillBeebe/nexum/v3 v3.7.0 h1:enMBI5WIOqediprs1Py7KLk+HpHTSlbD8QBXmGxb/hQ=
+github.com/WillBeebe/nexum/v3 v3.7.0/go.mod h1:WBF1+VwuOPjmHy+Og6cBJx82S794AGS9+gN+9pARu5E=
 github.com/dustin/go-humanize v1.0.1 h1:GzkhY7T5VNhEkwH0PVJgjz+fX1rhBrR7pRT3mDkpeCY=
 github.com/dustin/go-humanize v1.0.1/go.mod h1:Mu1zIs6XwVuF/gI1OepvI0qD18qycQx+mFykh5fBlto=
 github.com/golang-jwt/jwt/v5 v5.3.0 h1:pv4AsKCKKZuqlgs5sUmn4x8UlGa0kEVt/puTpKx9vvo=
