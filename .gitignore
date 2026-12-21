@@ -16,3 +16,4 @@ exchange/_build/
 exchange/deps/
 exchange/comlink_switch
 bin/
+.vercel
