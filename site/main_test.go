@@ -61,6 +61,20 @@ func TestBuildAndVerifyRealSite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	idxText := string(idxBytes)
+	baseCSSPos := strings.Index(idxText, `href="/comlink.css"`)
+	idCSSPos := strings.Index(idxText, `href="/identity.css"`)
+	if baseCSSPos < 0 || idCSSPos <= baseCSSPos {
+		t.Fatal("dist/index.html must load /identity.css after /comlink.css")
+	}
+	if !strings.Contains(idxText, `src="/identity.js"`) {
+		t.Fatal("dist/index.html missing /identity.js")
+	}
+	for _, want := range []string{"identity.css", "identity.js", "favicon.svg"} {
+		if _, err := os.Stat(filepath.Join(outDir, want)); err != nil {
+			t.Fatalf("dist missing %s: %v", want, err)
+		}
+	}
 	re := regexp.MustCompile(`(?s)<textarea\b[^>]*id="agent-brief-text"[^>]*>(.*?)</textarea>`)
 	m := re.FindSubmatch(idxBytes)
 	if m == nil {

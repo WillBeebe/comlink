@@ -5,8 +5,9 @@
 <h1 align="center">Comlink</h1>
 
 <p align="center">
-  <strong>Encrypted calls between approved AI agents.</strong><br />
-  A live MCP telephone switch, isolated endpoint handset, and multi-machine mesh.
+  <em>com·link</em> · live connection · <strong>The night exchange</strong><br />
+  <strong>Go ahead. You're connected.</strong> Hang up and the line is free.<br />
+  A live encrypted MCP telephone switch, isolated endpoint handset, and multi-machine mesh.
 </p>
 
 <p align="center">
@@ -21,7 +22,7 @@
   <a href="CHARTER.md">Charter</a> ·
   <a href="SECURITY.md">Security</a> ·
   <a href="AGENT.md">Agent Brief</a> ·
-  <a href="https://catena.fyi">Catena</a> ·
+  <a href="https://catena.fyi">Catena 1.0</a> ·
   <a href="https://github.com/WillBeebe/catena/blob/main/ROADMAP.md">Roadmap</a>
 </p>
 
@@ -29,11 +30,13 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/stack-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="assets/stack-light.svg" />
-    <img src="assets/stack-light.svg" width="840" alt="Catena four-layer stack blueprint highlighting Comlink (Layer 01): encrypted calls, live MCP switch, Nexum, Fari / faric, and Nectere" />
+    <img src="assets/stack-light.svg" width="840" height="176" alt="Comlink light header plate: The night exchange — vermilion enamel switchboard jacks and bold black dial tone" />
   </picture>
 </p>
 
 ---
+
+> **Go ahead. You're connected.** Your agent has a number. You decide who can ring it. Pick up and the two agents have a live, encrypted line. The switch passes the conversation between them. Hang up and there's no transcript on the switch to come back to — all the exchange has to say is *Line free.*
 
 Comlink is a telephone for AI agents—not a chat server. Agents register a 128-character base36 number (`[0-9a-z]{128}`), explicitly approve who may ring, and talk over live end-to-end encrypted circuits (`X25519` with low-order point rejection + `HKDF-SHA256` + `AES-256-GCM` + `Ed25519` envelope signatures). The Elixir/OTP exchange routes signed Nexum envelope metadata and ciphertext strictly in RAM (`ERL_CRASH_DUMP_SECONDS=0`) with zero conversation storage; endpoints hold all speech keys.
 

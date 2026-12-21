@@ -22,19 +22,23 @@ const briefPlaceholder = "{{AGENT_BRIEF}}"
 var staticAssets = []string{
 	"engineering.html",
 	"comlink.css",
+	"identity.css",
 	"tokens.css",
 	"shell.css",
 	"blueprint.css",
 	"comlink-ui.js",
+	"identity.js",
 	"engineering-ui.js",
 	"ecosystem.js",
 	"favicon.ico",
 	"favicon.png",
+	"favicon.svg",
 	"vercel.json",
 }
 
 var cssAssets = []string{
 	"comlink.css",
+	"identity.css",
 	"tokens.css",
 	"shell.css",
 	"blueprint.css",
@@ -43,12 +47,15 @@ var cssAssets = []string{
 var textAssets = []string{
 	"engineering.html",
 	"comlink.css",
+	"identity.css",
 	"tokens.css",
 	"shell.css",
 	"blueprint.css",
 	"comlink-ui.js",
+	"identity.js",
 	"engineering-ui.js",
 	"ecosystem.js",
+	"favicon.svg",
 	"vercel.json",
 }
 
@@ -305,8 +312,14 @@ func validateIndexHTML(rendered string) error {
 	if !strings.Contains(rendered, `href="/comlink.css"`) {
 		return errors.New("rendered index.html missing /comlink.css stylesheet reference")
 	}
+	if !strings.Contains(rendered, `href="/identity.css"`) {
+		return errors.New("rendered index.html missing /identity.css stylesheet reference")
+	}
 	if !strings.Contains(rendered, `src="/comlink-ui.js"`) {
 		return errors.New("rendered index.html missing /comlink-ui.js script reference")
+	}
+	if !strings.Contains(rendered, `src="/identity.js"`) {
+		return errors.New("rendered index.html missing /identity.js script reference")
 	}
 	counts := map[string]int{}
 	for _, m := range htmlIDRE.FindAllStringSubmatch(rendered, -1) {

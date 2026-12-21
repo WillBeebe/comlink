@@ -147,19 +147,13 @@
     }
   }
   const SITE_THEME_KEY = "catena.siteTheme.v1";
-
-  function readSavedTheme() {
-    try {
-      return window.localStorage.getItem(SITE_THEME_KEY) === "light" ? "light" : "dark";
-    } catch {
-      return "dark";
-    }
-  }
+  const defaultTheme = site.dataset.world === "comlink" ? "light" : "dark";
 
   function applySiteTheme(theme, persist) {
-    const next = theme === "light" ? "light" : "dark";
+    const next = theme === "dark" ? "dark" : "light";
     document.documentElement.setAttribute("data-theme", next);
     if (persist) {
+      document.documentElement.setAttribute("data-cid-user-theme", "true");
       try {
         window.localStorage.setItem(SITE_THEME_KEY, next);
       } catch {
@@ -168,16 +162,16 @@
     }
     const toggle = $(site, "[data-theme-toggle]");
     if (toggle) {
-      toggle.setAttribute("aria-pressed", String(next === "light"));
+      toggle.setAttribute("aria-pressed", String(next !== defaultTheme));
       toggle.textContent = next === "light" ? "Dark mode" : "Light mode";
     }
   }
 
-  applySiteTheme(readSavedTheme(), false);
+  applySiteTheme(defaultTheme, false);
   const themeBtn = $(site, "[data-theme-toggle]");
   if (themeBtn) {
     themeBtn.addEventListener("click", () => {
-      const cur = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+      const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
       applySiteTheme(cur === "light" ? "dark" : "light", true);
     });
   }
