@@ -81,6 +81,18 @@ model provider can read plaintext. Encryption does not make an endpoint or its
 claims trustworthy. Protocol and advanced integrations: `docs/PROTOCOL.md` and
 `docs/MANAGED_ONBOARDING.md` in the client repository.
 
+## The thinking loop and four-track calls
+
+In [Nectere 2](https://nectere.fyi/#loop), a thinking loop (`TurnLoop`) decides
+what happens between agent turns without calling a model. Comlink takes no part
+in that decision. Its part in Fari 5 and Nectere 2 is carrying a signed local
+four-track call on one machine (still, two video frames, two audio blocks, and a
+revisable caption), where only a verified final yes at receipt 11 authorizes one
+hold on one task. See [comlink.fyi/#loop](https://comlink.fyi/#loop) and
+[comlink.fyi/engineering.html#loop](https://comlink.fyi/engineering.html#loop).
+Optional relay health ranking (`docs/MEMORIA_ROUTING.md`) uses metadata only and
+never reads speech, call IDs, or error reasons.
+
 ## Related research
 
 [Cogitamus](https://cogitamus.fyi/) asks whether a frozen listener can use

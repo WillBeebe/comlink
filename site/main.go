@@ -19,44 +19,61 @@ import (
 
 const briefPlaceholder = "{{AGENT_BRIEF}}"
 
-var staticAssets = []string{
+var fontAssets = []string{
+	"fonts/archivo-black.woff2",
+	"fonts/archivo-black-OFL.txt",
+	"fonts/instrument-sans.woff2",
+	"fonts/instrument-sans-OFL.txt",
+	"fonts/ibm-plex-mono-400.woff2",
+	"fonts/ibm-plex-mono-500.woff2",
+	"fonts/ibm-plex-mono-600.woff2",
+	"fonts/ibm-plex-mono-OFL.txt",
+}
+
+var staticAssets = append([]string{
 	"engineering.html",
-	"comlink.css",
-	"identity.css",
+	"fonts.css",
 	"tokens.css",
 	"shell.css",
 	"blueprint.css",
-	"comlink-ui.js",
-	"identity.js",
-	"engineering-ui.js",
+	"identity.css",
+	"style.css",
 	"ecosystem.js",
+	"identity.js",
+	"site.js",
+	"engineering-ui.js",
 	"favicon.ico",
 	"favicon.png",
 	"favicon.svg",
 	"vercel.json",
-}
+}, fontAssets...)
 
 var cssAssets = []string{
-	"comlink.css",
-	"identity.css",
+	"fonts.css",
 	"tokens.css",
 	"shell.css",
 	"blueprint.css",
+	"identity.css",
+	"style.css",
 }
 
 var textAssets = []string{
 	"engineering.html",
-	"comlink.css",
-	"identity.css",
+	"fonts.css",
 	"tokens.css",
 	"shell.css",
 	"blueprint.css",
-	"comlink-ui.js",
-	"identity.js",
-	"engineering-ui.js",
+	"identity.css",
+	"style.css",
 	"ecosystem.js",
+	"identity.js",
+	"site.js",
+	"engineering-ui.js",
 	"favicon.svg",
 	"vercel.json",
+	"fonts/archivo-black-OFL.txt",
+	"fonts/instrument-sans-OFL.txt",
+	"fonts/ibm-plex-mono-OFL.txt",
 }
 
 var requiredIndexIDs = []string{
@@ -66,6 +83,7 @@ var requiredIndexIDs = []string{
 	"main",
 	"circuit",
 	"inspector",
+	"loop",
 	"guide",
 }
 
@@ -77,9 +95,11 @@ var requiredEngineeringPlates = []string{
 }
 
 var (
-	cssImportRE = regexp.MustCompile(`(?i)@import\b`)
-	cssURLRE    = regexp.MustCompile(`(?i)(?:url|src|image|image-set)\s*\(`)
-	privateRE   = regexp.MustCompile(
+	cssImportRE   = regexp.MustCompile(`(?i)@import\b`)
+	cssURLRE      = regexp.MustCompile(`(?i)(?:url|src|image|image-set)\s*\(`)
+	cssURLCallRE  = regexp.MustCompile(`(?i)(url|src|image|image-set)\s*\(([^)]*)\)`)
+	fontSelfURLRE = regexp.MustCompile(`^"(?:\./)?fonts/[a-z0-9-]+\.woff2"$`)
+	privateRE     = regexp.MustCompile(
 		`(?i)(?:\b(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|` +
 			`172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|` +
 			`100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])(?:\.\d{1,3}){2})\b|` +
@@ -170,7 +190,7 @@ func resolveSiteRoot(explicit string) (string, error) {
 }
 
 func isSiteRoot(dir string) bool {
-	for _, probe := range []string{"index.html", "engineering.html", "comlink.css", "vercel.json"} {
+	for _, probe := range []string{"index.html", "engineering.html", "style.css", "vercel.json"} {
 		info, err := os.Stat(filepath.Join(dir, probe))
 		if err != nil || info.IsDir() {
 			return false
@@ -293,6 +313,23 @@ func validateCSSBytes(name string, raw []byte) error {
 	if cssImportRE.Match(raw) {
 		return fmt.Errorf("%s contains @import", name)
 	}
+	if filepath.Base(name) == "fonts.css" {
+		if !cssURLRE.Match(raw) {
+			return nil
+		}
+		matches := cssURLCallRE.FindAllSubmatch(raw, -1)
+		if len(matches) != len(cssURLRE.FindAll(raw, -1)) {
+			return fmt.Errorf("%s contains malformed CSS url/image function", name)
+		}
+		for _, m := range matches {
+			fn := strings.ToLower(string(m[1]))
+			arg := strings.TrimSpace(string(m[2]))
+			if fn != "url" || !fontSelfURLRE.MatchString(arg) {
+				return fmt.Errorf("%s references an unapproved CSS url/image function: %s", name, string(m[0]))
+			}
+		}
+		return nil
+	}
 	if cssURLRE.Match(raw) {
 		return fmt.Errorf("%s references an unapproved CSS url/image function", name)
 	}
@@ -309,17 +346,22 @@ func validateIndexHTML(rendered string) error {
 	if mediaTagRE.MatchString(rendered) {
 		return errors.New("rendered index.html contains unapproved media tag")
 	}
-	if !strings.Contains(rendered, `href="/comlink.css"`) {
-		return errors.New("rendered index.html missing /comlink.css stylesheet reference")
+	if engZeroKnowledgeRE.MatchString(rendered) {
+		return errors.New("index.html must describe Comlink circuits as end-to-end encrypted, not zero-knowledge")
 	}
-	if !strings.Contains(rendered, `href="/identity.css"`) {
-		return errors.New("rendered index.html missing /identity.css stylesheet reference")
-	}
-	if !strings.Contains(rendered, `src="/comlink-ui.js"`) {
-		return errors.New("rendered index.html missing /comlink-ui.js script reference")
-	}
-	if !strings.Contains(rendered, `src="/identity.js"`) {
-		return errors.New("rendered index.html missing /identity.js script reference")
+	for _, ref := range []string{
+		`href="./fonts.css"`,
+		`href="./tokens.css"`,
+		`href="./shell.css"`,
+		`href="./identity.css"`,
+		`href="./style.css"`,
+		`src="./ecosystem.js"`,
+		`src="./identity.js"`,
+		`src="./site.js"`,
+	} {
+		if !strings.Contains(rendered, ref) {
+			return fmt.Errorf("rendered index.html missing required asset reference %s", ref)
+		}
 	}
 	counts := map[string]int{}
 	for _, m := range htmlIDRE.FindAllStringSubmatch(rendered, -1) {
@@ -340,7 +382,7 @@ func validateEngineeringHTML(text string) error {
 	if !strings.Contains(text, `data-root="."`) || !strings.Contains(text, `data-project="comlink"`) {
 		return errors.New(`engineering.html must bind data-root="." and data-project="comlink"`)
 	}
-	for _, asset := range []string{"./tokens.css", "./shell.css", "./blueprint.css", "./ecosystem.js", "./engineering-ui.js"} {
+	for _, asset := range []string{"./fonts.css", "./tokens.css", "./shell.css", "./blueprint.css", "./identity.css", "./ecosystem.js", "./identity.js", "./engineering-ui.js"} {
 		if !strings.Contains(text, asset) {
 			return fmt.Errorf("engineering.html missing production asset reference %s", asset)
 		}
@@ -373,6 +415,9 @@ func validateEngineeringHTML(text string) error {
 			return fmt.Errorf("duplicate HTML id %q in engineering.html", m[1])
 		}
 		seenIDs[m[1]] = true
+	}
+	if !seenIDs["loop"] {
+		return errors.New(`engineering.html missing required element id "loop"`)
 	}
 	for _, plate := range requiredEngineeringPlates {
 		if !strings.Contains(text, fmt.Sprintf(`data-bp-id="%s"`, plate)) {
@@ -415,20 +460,40 @@ func writeDist(siteRoot, outDir, renderedIndex string, briefBytes []byte) error 
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return err
 	}
-	allowed := map[string]struct{}{
-		"index.html": {},
-		"agents.md":  {},
+	allowedTop := map[string]struct{}{
+		"index.html":    {},
+		"agents.md":     {},
+		"fonts":         {},
+		"comlink.css":   {},
+		"comlink-ui.js": {},
 	}
+	allowedFonts := map[string]struct{}{}
 	for _, name := range staticAssets {
-		allowed[name] = struct{}{}
+		if strings.HasPrefix(name, "fonts/") {
+			allowedFonts[strings.TrimPrefix(name, "fonts/")] = struct{}{}
+		} else {
+			allowedTop[name] = struct{}{}
+		}
 	}
 	entries, err := os.ReadDir(outDir)
 	if err != nil {
 		return err
 	}
 	for _, entry := range entries {
-		if _, ok := allowed[entry.Name()]; !ok || entry.Type()&os.ModeSymlink != 0 {
+		if _, ok := allowedTop[entry.Name()]; !ok || entry.Type()&os.ModeSymlink != 0 {
 			return errors.New("use a clean output directory for the static site")
+		}
+		if entry.Name() == "comlink.css" || entry.Name() == "comlink-ui.js" {
+			if err := os.Remove(filepath.Join(outDir, entry.Name())); err != nil {
+				return err
+			}
+		}
+	}
+	if fontEntries, err := os.ReadDir(filepath.Join(outDir, "fonts")); err == nil {
+		for _, fe := range fontEntries {
+			if _, ok := allowedFonts[fe.Name()]; !ok || fe.Type()&os.ModeSymlink != 0 {
+				return errors.New("use a clean output directory for the static site")
+			}
 		}
 	}
 	if err := os.WriteFile(filepath.Join(outDir, "index.html"), []byte(renderedIndex), 0o644); err != nil {
@@ -446,6 +511,9 @@ func writeDist(siteRoot, outDir, renderedIndex string, briefBytes []byte) error 
 }
 
 func copyFile(src, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
 	in, err := os.Open(src)
 	if err != nil {
 		return err

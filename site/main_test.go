@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"html"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -36,13 +37,23 @@ func TestBuildAndVerifyRealSite(t *testing.T) {
 
 	expected := append([]string{"agents.md", "index.html"}, staticAssets...)
 	sort.Strings(expected)
-	entries, err := os.ReadDir(outDir)
+	var got []string
+	err = filepath.WalkDir(outDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(outDir, path)
+		if err != nil {
+			return err
+		}
+		got = append(got, filepath.ToSlash(rel))
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	var got []string
-	for _, e := range entries {
-		got = append(got, e.Name())
 	}
 	sort.Strings(got)
 	if strings.Join(got, ",") != strings.Join(expected, ",") {
@@ -62,15 +73,22 @@ func TestBuildAndVerifyRealSite(t *testing.T) {
 		t.Fatal(err)
 	}
 	idxText := string(idxBytes)
-	baseCSSPos := strings.Index(idxText, `href="/comlink.css"`)
-	idCSSPos := strings.Index(idxText, `href="/identity.css"`)
-	if baseCSSPos < 0 || idCSSPos <= baseCSSPos {
-		t.Fatal("dist/index.html must load /identity.css after /comlink.css")
+	order := []string{
+		`href="./fonts.css"`,
+		`href="./tokens.css"`,
+		`href="./shell.css"`,
+		`href="./identity.css"`,
+		`href="./style.css"`,
 	}
-	if !strings.Contains(idxText, `src="/identity.js"`) {
-		t.Fatal("dist/index.html missing /identity.js")
+	prev := -1
+	for _, ref := range order {
+		pos := strings.Index(idxText, ref)
+		if pos <= prev {
+			t.Fatalf("dist/index.html stylesheet order violation around %s", ref)
+		}
+		prev = pos
 	}
-	for _, want := range []string{"identity.css", "identity.js", "favicon.svg"} {
+	for _, want := range []string{"fonts.css", "identity.css", "style.css", "identity.js", "site.js", "favicon.svg", "fonts/archivo-black.woff2"} {
 		if _, err := os.Stat(filepath.Join(outDir, want)); err != nil {
 			t.Fatalf("dist missing %s: %v", want, err)
 		}
@@ -97,6 +115,15 @@ func TestGuardrailsRejectPrivateAndUnsafeContent(t *testing.T) {
 	}
 	if err := validateCSSBytes("style.css", []byte(`body{background:url(x.png)}`)); err == nil {
 		t.Fatal("expected CSS url() to be rejected")
+	}
+	if err := validateCSSBytes("style.css", []byte(`body{background:url("./fonts/archivo-black.woff2")}`)); err == nil {
+		t.Fatal("expected font url() in non-fonts.css to be rejected")
+	}
+	if err := validateCSSBytes("fonts.css", []byte(`@font-face{src:url("./fonts/archivo-black.woff2") format("woff2");}`)); err != nil {
+		t.Fatalf("expected self-hosted woff2 url() in fonts.css to be allowed: %v", err)
+	}
+	if err := validateCSSBytes("fonts.css", []byte(`@font-face{src:url("https://example.com/a.woff2") format("woff2");}`)); err == nil {
+		t.Fatal("expected external url() in fonts.css to be rejected")
 	}
 	if err := validateCSSBytes("style.css", []byte(`@import "x.css";`)); err == nil {
 		t.Fatal("expected CSS @import to be rejected")

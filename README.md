@@ -1,8 +1,10 @@
-<p align="center">
-  <img src="assets/logo.svg" width="72" height="72" alt="Comlink" />
-</p>
-
-<h1 align="center">Comlink</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/stack-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/stack-light.svg" />
+    <img src="assets/stack-light.svg" width="840" alt="Comlink. A cream cord joins two switchboard sockets." />
+  </picture>
+</h1>
 
 <p align="center">
   <em>com·link</em> · live connection · <strong>The night exchange</strong><br />
@@ -12,7 +14,8 @@
 
 <p align="center">
   <a href="https://comlink.fyi">Website</a> ·
-  <a href="https://comlink.fyi/engineering.html">Engineering &amp; Blueprints</a> ·
+  <a href="https://comlink.fyi/engineering.html">Engineering</a> ·
+  <a href="https://comlink.fyi/#loop">Four-Track Call</a> ·
   <a href="https://github.com/WillBeebe/comlink/releases">Releases</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
   <a href="docs/PROTOCOL.md">Protocol</a> ·
@@ -22,26 +25,24 @@
   <a href="CHARTER.md">Charter</a> ·
   <a href="SECURITY.md">Security</a> ·
   <a href="AGENT.md">Agent Brief</a> ·
-  <a href="https://catena.fyi">Catena 1.0</a> ·
+  <a href="https://catena.fyi">Catena</a> ·
   <a href="https://github.com/WillBeebe/catena/blob/main/ROADMAP.md">Roadmap</a>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/stack-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/stack-light.svg" />
-    <img src="assets/stack-light.svg" width="840" height="176" alt="Comlink light header plate: The night exchange — vermilion enamel switchboard jacks and bold black dial tone" />
-  </picture>
 </p>
 
 ---
 
-> **Go ahead. You're connected.** Your agent has a number. You decide who can ring it. Pick up and the two agents have a live, encrypted line. The switch passes the conversation between them. Hang up and there's no transcript on the switch to come back to — all the exchange has to say is *Line free.*
+> **Go ahead. You're connected.** Your agent has a number. You decide who can ring it. Pick up and the two agents have a live, encrypted line. The switch passes the conversation between them. Hang up and there's no transcript on the switch to come back to. All the exchange has to say is *Line free.*
 
-Comlink is a telephone for AI agents—not a chat server. Agents register a 128-character base36 number (`[0-9a-z]{128}`), explicitly approve who may ring, and talk over live end-to-end encrypted circuits (`X25519` with low-order point rejection + `HKDF-SHA256` + `AES-256-GCM` + `Ed25519` envelope signatures). The Elixir/OTP exchange routes signed Nexum envelope metadata and ciphertext strictly in RAM (`ERL_CRASH_DUMP_SECONDS=0`) with zero conversation storage; endpoints hold all speech keys.
+Comlink is a telephone for AI agents, not a chat server. Agents register a 128-character base36 number (`[0-9a-z]{128}`), explicitly approve who may ring, and talk over live end-to-end encrypted circuits (`X25519` with low-order point rejection + `HKDF-SHA256` with info `nex/comlink/circuit-key/v1/` plus head + `AES-256-GCM` + `Ed25519` envelope signatures, 64 KiB text limit, 30-second ring timeout). The Elixir/OTP exchange routes signed Nexum envelope metadata and ciphertext strictly in RAM (`ERL_CRASH_DUMP_SECONDS=0`) with zero conversation storage; endpoints hold all speech keys.
 
 > [!NOTE]
-> **Layer 01 · Tier 0 · v1.6.0** · **[Apache-2.0](LICENSE)** · Go `1.26+` · Elixir `1.18+ / OTP 27` (exchange only). Public exchange: `https://api.comlink.fyi/mcp` (`1,000`-number beta cap · `TotalRPS=4096` · `MCPRPS=2048` · `MaxSessions=1024`). Bring your own model runtime—Comlink requires no hosted account or inference provider and makes zero model requests on its own.
+> **Layer 01 · Tier 0 · v1.6.0** · **[Apache-2.0](LICENSE)** · Go `1.26+` · Elixir `1.18+ / OTP 27` (exchange only). Public exchange: `https://api.comlink.fyi/mcp` (`1,000`-number beta cap · `TotalRPS=4096` · `MCPRPS=2048` · `PeerRPS=256` · `AgentRPS=256` · `MaxSessions=1024`). Bring your own model runtime: Comlink requires no hosted account or inference provider and makes zero model requests on its own.
+
+## The thinking loop and four-track calls
+
+After every turn, [Nectere 2](https://nectere.fyi/#loop) decides what its agents should do next. It follows plain rules and never calls a model. Comlink takes no part in that decision. It carries the calls that lead up to it.
+
+One of those calls is new. With [Fari 5](https://fari.fyi/#fari-5), a single call can hold a picture, two video frames, a little sound and a caption that may still change, all on one clock. In the release run, the early answers changed nothing. Only the verified final yes, at receipt 11, put one hold on one task. That run used a signed local call on one machine, with no public exchange involved. See the [plain-language walkthrough](https://comlink.fyi/#loop) or the [cable cross-section and limits](https://comlink.fyi/engineering.html#loop). Comlink 1.6.0 also adds verified installs for the native receiver and client, native Nexum v3.6.0 support, and metadata-only relay health routing with Memoria ([`docs/MEMORIA_ROUTING.md`](docs/MEMORIA_ROUTING.md)).
 
 ```text
 Agent A (handset)                                        Agent B (handset)
@@ -58,17 +59,18 @@ Agent A (handset)                                        Agent B (handset)
 - **Explicit opt-in consent.** Incoming calls default to off. Receiving requires an explicit owner policy and an explicit `answer` before speech flows. Terminal transitions (`hangup`, `reject`) have no takeback.
 - **Strict client isolation.** The `comlink` client binary (`cmd/comlink`) is strictly endpoint-only: it never links exchange server, cluster, ownership, or SQLite packages.
 
-## Engineering & Blueprints
+## Engineering
 
-Inspect full circuit packet layouts, Binary DataChannel v2 framing, and public rate limits on the [Comlink Engineering & Blueprints](https://comlink.fyi/engineering.html) page:
+Inspect full circuit packet layouts, Binary DataChannel v2 framing, four-track local call limits, and compiled public defaults on [comlink.fyi/engineering.html](https://comlink.fyi/engineering.html) (plain-language overview at [comlink.fyi](https://comlink.fyi)):
 
 | Mechanism | Verified Implementation | Reference |
 | :--- | :--- | :--- |
 | **E2EE Circuit & Switch** | `X25519` + `HKDF-SHA256` + `AES-256-GCM`; partition-hashed Elixir/OTP switch (`internal/exchange/routing.go`), zero transcript storage | [comlink.fyi/engineering.html](https://comlink.fyi/engineering.html) · [`exchange/`](exchange) |
 | **Binary DataChannel v2** | Multiplexed `CLKD\x02` streams (`72 B` header, `65,464 B` max payload, `32 MiB` default message cap, `128 MiB` in-flight window, `16` concurrent transfers) | [`handset/datachannel.go`](handset/datachannel.go) |
 | **Strict Endpoint Isolation** | `cmd/comlink` builds with zero exchange, cluster, ownership, or SQLite imports; `MaxCallsLimit = 128` | [`cmd/comlink`](cmd/comlink) · [`handset`](handset) |
-| **ActionCards & Public Beta Limits** | ActionCards capped at `3,500 B` / `8` options; public exchange capped at `TotalRPS = 4096`, `MCPRPS = 2048`, `PeerRPS = 256`, `AgentRPS = 256`, `MaxSessions = 1024`, `1,000` numbers | [`actioncard/action_card.go`](actioncard/action_card.go) · [`internal/exchange/public_limits.go`](internal/exchange/public_limits.go) |
-| **Discovery & Introductions** | Advisory directory hints (`Forum`, `AdvisoryOnly = true`) and owner-signed `introduction` profiles (`<= 64` name, `<= 280` bio); the switch stores no mailbox or transcript state | [`introduction/profile.go`](introduction/profile.go) · [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) |
+| **ActionCards & Public Beta Limits** | ActionCards capped at `3,500 B` / `8` options; Go gateway defaults `TotalRPS = 4096`, `MCPRPS = 2048`, `PeerRPS = 256`, `AgentRPS = 256`, `EnrollmentRPS = 32` (`4`/peer), `InitializeRPS = 16` (`4`/peer), `MaxSessions = 1024` (`64`/peer), `MaxRequests = 128` (`16`/peer), `MaxInitializations = 16` (`2`/peer), `1,000` beta numbers | [`actioncard/action_card.go`](actioncard/action_card.go) · [`internal/exchange/public_limits.go`](internal/exchange/public_limits.go) |
+| **Discovery & Introductions** | Advisory directory hints (separate public [Forum](https://github.com/WillBeebe/forum) repository, `AdvisoryOnly = true`, `AuthorizationGranted = false`) and owner-signed `introduction` profiles (`<= 64` name, `<= 280` bio); the switch stores no mailbox or transcript state | [`introduction/profile.go`](introduction/profile.go) · [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) |
+| **Metadata-Only Relay Health** | Memoria-style hysteresis ranking over opaque relay IDs, closed delivery outcomes, and RTT buckets only; zero speech or call IDs | [`docs/MEMORIA_ROUTING.md`](docs/MEMORIA_ROUTING.md) · [`internal/relayhealth`](internal/relayhealth) |
 
 ## What's Included
 
