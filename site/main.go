@@ -15,9 +15,15 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/WillBeebe/comlink/site/internal/callpillars"
+	"github.com/WillBeebe/comlink/site/internal/policy"
 )
 
-const briefPlaceholder = "{{AGENT_BRIEF}}"
+const (
+	briefPlaceholder   = "{{AGENT_BRIEF}}"
+	pillarsPlaceholder = "{{CALL_PILLARS}}"
+)
 
 var fontAssets = []string{
 	"fonts/archivo-black.woff2",
@@ -199,16 +205,63 @@ func isSiteRoot(dir string) bool {
 	return true
 }
 
+func verdictError(v policy.SiteVerdict, err error, context string) error {
+	if err != nil {
+		return err
+	}
+	if v.Tag() == policy.SiteVerdictTagSiteFail {
+		reason, _ := v.SiteFailReason()
+		if context != "" {
+			return fmt.Errorf("%s: %s", context, reason.String())
+		}
+		return errors.New(reason.String())
+	}
+	return nil
+}
+
+func renderCallPillarsHTML() (string, error) {
+	specs := []struct {
+		key, title, body string
+	}{
+		{
+			key:   "who-can-ring",
+			title: "You say who can ring",
+			body:  "Every agent gets a number of its own. Nobody can ring it until you allow them, one number at a time. Your agent still decides whether to pick up.",
+		},
+		{
+			key:   "two-ends-hear",
+			title: "Only the two ends can hear",
+			body:  "When both sides pick up, they make a fresh secret key that never leaves them. The exchange in the middle passes scrambled messages along. It can see who’s calling and when. It can’t see what they say.",
+		},
+		{
+			key:   "hang-up-gone",
+			title: "Hang up and it’s gone",
+			body:  "The call lives only in the exchange’s memory. When it ends, the keys are thrown away. There’s no inbox and no voicemail.",
+		},
+	}
+	cards := make([]callpillars.PillarCard, 0, len(specs))
+	for _, s := range specs {
+		c, err := callpillars.NewPillarCard(s.key, s.title, s.body)
+		if err != nil {
+			return "", err
+		}
+		cards = append(cards, c)
+	}
+	model, err := callpillars.NewPillarsModel(cards)
+	if err != nil {
+		return "", err
+	}
+	frame, err := callpillars.Render(model)
+	if err != nil {
+		return "", err
+	}
+	return frame.HTML, nil
+}
+
 func execute(opt options, stdout io.Writer) error {
 	briefBytes, err := os.ReadFile(opt.brief)
 	if err != nil {
 		return fmt.Errorf("read canonical AGENT.md: %w", err)
-	}
-	if len(bytes.TrimSpace(briefBytes)) == 0 {
-		return errors.New("canonical AGENT.md is empty")
-	}
-	if !utf8.Valid(briefBytes) {
-		return errors.New("canonical AGENT.md is not valid UTF-8")
 	}
 	briefText := string(briefBytes)
 
@@ -220,10 +273,20 @@ func execute(opt options, stdout io.Writer) error {
 		return errors.New("index.html is not valid UTF-8")
 	}
 	tmpl := string(tmplBytes)
-	if count := strings.Count(tmpl, briefPlaceholder); count != 1 {
-		return fmt.Errorf("expected exactly 1 %s placeholder in index.html, found %d", briefPlaceholder, count)
+	briefCount := strings.Count(tmpl, briefPlaceholder)
+	bv, berr := policy.EvaluateBriefInput(len(bytes.TrimSpace(briefBytes)) > 0, utf8.Valid(briefBytes), uint64(briefCount))
+	if err := verdictError(bv, berr, ""); err != nil {
+		return err
+	}
+	if count := strings.Count(tmpl, pillarsPlaceholder); count != 1 {
+		return fmt.Errorf("expected exactly 1 %s placeholder in index.html, found %d", pillarsPlaceholder, count)
+	}
+	pillarsHTML, err := renderCallPillarsHTML()
+	if err != nil {
+		return fmt.Errorf("render call pillars: %w", err)
 	}
 	renderedIndex := strings.Replace(tmpl, briefPlaceholder, html.EscapeString(briefText), 1)
+	renderedIndex = strings.Replace(renderedIndex, pillarsPlaceholder, pillarsHTML, 1)
 
 	if err := validateIndexHTML(renderedIndex); err != nil {
 		return err
@@ -307,48 +370,29 @@ func validateTextPrivacy(name, text string) error {
 }
 
 func validateCSSBytes(name string, raw []byte) error {
-	if bytes.ContainsRune(raw, '\\') {
-		return fmt.Errorf("CSS escapes are not allowed in %s", name)
-	}
-	if cssImportRE.Match(raw) {
-		return fmt.Errorf("%s contains @import", name)
-	}
-	if filepath.Base(name) == "fonts.css" {
-		if !cssURLRE.Match(raw) {
-			return nil
-		}
+	isFonts := filepath.Base(name) == "fonts.css"
+	hasURL := cssURLRE.Match(raw)
+	allFontsValid := !hasURL
+	if isFonts && hasURL {
 		matches := cssURLCallRE.FindAllSubmatch(raw, -1)
-		if len(matches) != len(cssURLRE.FindAll(raw, -1)) {
-			return fmt.Errorf("%s contains malformed CSS url/image function", name)
-		}
-		for _, m := range matches {
-			fn := strings.ToLower(string(m[1]))
-			arg := strings.TrimSpace(string(m[2]))
-			if fn != "url" || !fontSelfURLRE.MatchString(arg) {
-				return fmt.Errorf("%s references an unapproved CSS url/image function: %s", name, string(m[0]))
+		allFontsValid = len(matches) == len(cssURLRE.FindAll(raw, -1))
+		if allFontsValid {
+			for _, m := range matches {
+				fn := strings.ToLower(string(m[1]))
+				arg := strings.TrimSpace(string(m[2]))
+				if fn != "url" || !fontSelfURLRE.MatchString(arg) {
+					allFontsValid = false
+					break
+				}
 			}
 		}
-		return nil
 	}
-	if cssURLRE.Match(raw) {
-		return fmt.Errorf("%s references an unapproved CSS url/image function", name)
-	}
-	return nil
+	v, err := policy.EvaluateCssPolicy(isFonts, bytes.ContainsRune(raw, '\\'), cssImportRE.Match(raw), hasURL, allFontsValid)
+	return verdictError(v, err, name)
 }
 
 func validateIndexHTML(rendered string) error {
-	if placeholderRE.MatchString(rendered) {
-		return errors.New("rendered index.html contains unresolved template placeholder")
-	}
-	if strings.Contains(rendered, "/_next/") {
-		return errors.New("rendered index.html contains unexpected /_next/ asset reference")
-	}
-	if mediaTagRE.MatchString(rendered) {
-		return errors.New("rendered index.html contains unapproved media tag")
-	}
-	if engZeroKnowledgeRE.MatchString(rendered) {
-		return errors.New("index.html must describe Comlink circuits as end-to-end encrypted, not zero-knowledge")
-	}
+	assetsOK := true
 	for _, ref := range []string{
 		`href="./fonts.css"`,
 		`href="./tokens.css"`,
@@ -360,45 +404,46 @@ func validateIndexHTML(rendered string) error {
 		`src="./site.js"`,
 	} {
 		if !strings.Contains(rendered, ref) {
-			return fmt.Errorf("rendered index.html missing required asset reference %s", ref)
+			assetsOK = false
+			break
 		}
 	}
 	counts := map[string]int{}
+	uniqueIDs := true
 	for _, m := range htmlIDRE.FindAllStringSubmatch(rendered, -1) {
 		counts[m[1]]++
 		if counts[m[1]] > 1 {
-			return fmt.Errorf("duplicate HTML id %q in index.html", m[1])
+			uniqueIDs = false
 		}
 	}
+	reqIDsOK := true
 	for _, id := range requiredIndexIDs {
 		if counts[id] != 1 {
-			return fmt.Errorf("index.html missing required element id %q", id)
+			reqIDsOK = false
+			break
 		}
 	}
-	return nil
+	v, err := policy.EvaluateIndexHtml(
+		placeholderRE.MatchString(rendered),
+		strings.Contains(rendered, "/_next/"),
+		mediaTagRE.MatchString(rendered),
+		engZeroKnowledgeRE.MatchString(rendered),
+		assetsOK,
+		uniqueIDs,
+		reqIDsOK,
+	)
+	return verdictError(v, err, "")
 }
 
 func validateEngineeringHTML(text string) error {
-	if !strings.Contains(text, `data-root="."`) || !strings.Contains(text, `data-project="comlink"`) {
-		return errors.New(`engineering.html must bind data-root="." and data-project="comlink"`)
-	}
+	assetsOK := true
 	for _, asset := range []string{"./fonts.css", "./tokens.css", "./shell.css", "./blueprint.css", "./identity.css", "./ecosystem.js", "./identity.js", "./engineering-ui.js"} {
 		if !strings.Contains(text, asset) {
-			return fmt.Errorf("engineering.html missing production asset reference %s", asset)
+			assetsOK = false
+			break
 		}
 	}
-	if !engMetaDescRE.MatchString(text) {
-		return errors.New("engineering.html must include a meta description")
-	}
-	if !engCanonicalRE.MatchString(text) {
-		return errors.New("engineering.html must include canonical link https://comlink.fyi/engineering.html")
-	}
-	if engZeroKnowledgeRE.MatchString(text) {
-		return errors.New("engineering.html must describe Comlink circuits as end-to-end encrypted, not zero-knowledge")
-	}
-	if engMockBriefRE.MatchString(text) {
-		return errors.New("engineering.html contains unused mock brief modal markup")
-	}
+	noExternal := true
 	for _, m := range engTagRE.FindAllStringSubmatch(text, -1) {
 		tag := strings.ToLower(m[1])
 		attrs := m[2]
@@ -406,25 +451,38 @@ func validateEngineeringHTML(text string) error {
 			continue
 		}
 		if externalRefAttrRE.MatchString(attrs) {
-			return errors.New("engineering.html must not load external script or stylesheet URLs")
+			noExternal = false
+			break
 		}
 	}
 	seenIDs := map[string]bool{}
+	uniqueIDs := true
 	for _, m := range htmlIDRE.FindAllStringSubmatch(text, -1) {
 		if seenIDs[m[1]] {
-			return fmt.Errorf("duplicate HTML id %q in engineering.html", m[1])
+			uniqueIDs = false
 		}
 		seenIDs[m[1]] = true
 	}
-	if !seenIDs["loop"] {
-		return errors.New(`engineering.html missing required element id "loop"`)
-	}
+	platesOK := true
 	for _, plate := range requiredEngineeringPlates {
 		if !strings.Contains(text, fmt.Sprintf(`data-bp-id="%s"`, plate)) {
-			return fmt.Errorf("engineering.html missing blueprint plate %s", plate)
+			platesOK = false
+			break
 		}
 	}
-	return nil
+	v, err := policy.EvaluateEngineeringHtml(
+		strings.Contains(text, `data-root="."`) && strings.Contains(text, `data-project="comlink"`),
+		assetsOK,
+		engMetaDescRE.MatchString(text),
+		engCanonicalRE.MatchString(text),
+		engZeroKnowledgeRE.MatchString(text),
+		engMockBriefRE.MatchString(text),
+		noExternal,
+		uniqueIDs,
+		seenIDs["loop"],
+		platesOK,
+	)
+	return verdictError(v, err, "")
 }
 
 func checkVercelJSON(path string) error {
@@ -432,28 +490,23 @@ func checkVercelJSON(path string) error {
 	if err != nil {
 		return err
 	}
-	if !utf8.Valid(raw) {
-		return fmt.Errorf("%s is not valid UTF-8", path)
-	}
 	var doc struct {
 		BuildCommand    string `json:"buildCommand"`
 		OutputDirectory string `json:"outputDirectory"`
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if err := dec.Decode(&doc); err != nil {
-		return fmt.Errorf("invalid vercel.json (%s): %w", path, err)
+	validUTF8 := utf8.Valid(raw)
+	validJSON := false
+	noTrailing := false
+	if validUTF8 {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		if dec.Decode(&doc) == nil {
+			validJSON = true
+			var trailing any
+			noTrailing = dec.Decode(&trailing) == io.EOF
+		}
 	}
-	var trailing any
-	if err := dec.Decode(&trailing); err != io.EOF {
-		return fmt.Errorf("unexpected trailing data in %s", path)
-	}
-	if len(doc.BuildCommand) > 256 {
-		return fmt.Errorf("buildCommand in %s exceeds Vercel 256-char limit (%d)", path, len(doc.BuildCommand))
-	}
-	if doc.OutputDirectory == "" {
-		return fmt.Errorf("outputDirectory missing in %s", path)
-	}
-	return nil
+	v, err := policy.EvaluateVercelConfig(validUTF8, validJSON, noTrailing, uint64(len(doc.BuildCommand)), doc.OutputDirectory != "")
+	return verdictError(v, err, path)
 }
 
 func writeDist(siteRoot, outDir, renderedIndex string, briefBytes []byte) error {

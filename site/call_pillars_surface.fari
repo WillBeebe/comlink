@@ -1,0 +1,28 @@
+fari 4
+# Checked Fari 4 HTML surface for Comlink's homepage call-privacy pillars (#how).
+# Compiled via: faric go -html -package callpillars -o site/internal/callpillars/callpillars_gen.go site/call_pillars_surface.fari
+
+choice PillarIntent
+    Idle
+end
+
+record PillarCard
+    key   : Ascii<1,32>
+    title : Utf8<1,96>
+    body  : Utf8<1,512>
+end
+
+record PillarsModel
+    cards : Window<PillarCard,8>
+end
+
+export surface call_pillars(m: PillarsModel) emits PillarIntent profile "surface-v3"
+    group(label="Call privacy pillars", class=classes("trio", "gap"))
+        each c in m.cards key c.key
+            group(label=c.title)
+                heading(level=3, value=c.title)
+                text(value=c.body)
+            end
+        end
+    end
+end

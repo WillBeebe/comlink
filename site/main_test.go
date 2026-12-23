@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"html"
 	"io"
 	"io/fs"
@@ -11,6 +13,9 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/WillBeebe/comlink/site/internal/callpillars"
+	"github.com/WillBeebe/comlink/site/internal/policy"
 )
 
 func TestBuildAndVerifyRealSite(t *testing.T) {
@@ -149,5 +154,33 @@ func TestGuardrailsRejectPrivateAndUnsafeContent(t *testing.T) {
 	briefPath := filepath.Join(filepath.Dir(siteDir), "AGENT.md")
 	if err := run([]string{"-check", "-site", tmp, "-brief", briefPath}, io.Discard); err == nil {
 		t.Fatal("expected invalid vercel.json to fail -check")
+	}
+}
+
+func TestFariSourceHashSyncAndCallPillarsSurface(t *testing.T) {
+	for _, tc := range []struct {
+		src  string
+		want string
+	}{
+		{"policy.fari", policy.SourceSHA256},
+		{"call_pillars_surface.fari", callpillars.SourceSHA256},
+	} {
+		raw, err := os.ReadFile(tc.src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(raw)
+		if got := hex.EncodeToString(sum[:]); got != tc.want {
+			t.Fatalf("%s generated Go code out of sync: got %s want %s", tc.src, got, tc.want)
+		}
+	}
+	rendered, err := renderCallPillarsHTML()
+	if err != nil {
+		t.Fatalf("renderCallPillarsHTML: %v", err)
+	}
+	for _, want := range []string{`class="trio gap"`, `<h3>You say who can ring</h3>`, `<h3>Only the two ends can hear</h3>`, `<h3>Hang up and it’s gone</h3>`} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("call pillars surface missing %q in %s", want, rendered)
+		}
 	}
 }
