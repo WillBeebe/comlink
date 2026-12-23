@@ -1,0 +1,1492 @@
+fari 4
+export stylesheet comlink_site_comlink
+  rule "html:has(#comlink-site)"
+    color_scheme = "dark"
+    scroll_padding_top = "120px"
+  end
+  rule "html[data-theme=light]:has(#comlink-site)"
+    color_scheme = "light"
+  end
+  rule "body:has(#comlink-site)"
+    background = "#080b13"
+    margin = "0"
+  end
+  rule "html[data-theme=light] body:has(#comlink-site)"
+    background = "#f4f6fa"
+  end
+  rule "#comlink-site"
+    token paper = "#080b13"
+    token raised = "#191d26"
+    token layer = "#202531"
+    token ink = "#e8eaed"
+    token dim = "#9aa0a6"
+    token line = "#2a303d"
+    token line_hi = "#465066"
+    token action = "#4f8cff"
+    token blue = "#4f8cff"
+    token cl = "#4f8cff"
+    token nx = "#b6a4ff"
+    token fr = "#f29a68"
+    token nc = "#59d7b3"
+    token green = "#59d7b3"
+    token mint = "#59d7b3"
+    token amber = "#f59e0b"
+    token mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+    token gap = "clamp(18px, 4vw, 44px)"
+    color = "var(--ink)"
+    letter_spacing = "-.012em"
+    background = "radial-gradient(ellipse 78% 420px at 50% 0%, #4f8cff24, transparent 72%), var(--paper)"
+    isolation = "isolate"
+    color_scheme = "dark"
+    text_align = "left"
+    background_repeat = "no-repeat"
+    flex_direction = "column"
+    min_height = "100svh"
+    font = "400 14px/1.48 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif"
+    display = "flex"
+  end
+  rule "html[data-theme=light] #comlink-site"
+    token paper = "#f4f6fa"
+    token raised = "#fff"
+    token layer = "#edf0f6"
+    token ink = "#141c2f"
+    token dim = "#506078"
+    token line = "#d4dce9"
+    token line_hi = "#b0bfd6"
+    token action = "#2b63cc"
+    token green = "#0a7e6b"
+    token amber = "#b45309"
+    background = "radial-gradient(ellipse 78% 420px at 50% 0%, #2b63cc14, transparent 72%), var(--paper)"
+  end
+  rule "html[data-theme=light] #comlink-site"
+    color_scheme = "light"
+  end
+  rule "#comlink-site *"
+    box_sizing = "border-box"
+    min_width = "0"
+  end
+  rule "#comlink-site [hidden]"
+    display = "none" important
+  end
+  rule "#comlink-site :is(p,h1,h2,h3,ol,dl,dd)"
+    margin = "0"
+    padding = "0"
+  end
+  rule "#comlink-site :is(button,a)"
+    font = "inherit"
+    color = "inherit"
+    cursor = "pointer"
+    touch_action = "manipulation"
+    background = "0 0"
+    border = "0"
+    justify_content = "center"
+    align_items = "center"
+    gap = "7px"
+    padding = "0"
+    text_decoration = "none"
+    transition = "background .15s,color .15s"
+    display = "inline-flex"
+  end
+  rule "#comlink-site :is(button,a):focus-visible"
+    outline = "2px solid var(--action)"
+    outline_offset = "-2px"
+  end
+  rule "#comlink-site a:hover"
+    color = "var(--action)"
+    text_underline_offset = "3px"
+    text_decoration = "underline"
+  end
+  rule "#comlink-site .row"
+    align_items = "center"
+    gap = "12px"
+    display = "flex"
+  end
+  rule "#comlink-site .between"
+    justify_content = "space-between"
+  end
+  rule "#comlink-site .bar"
+    border_bottom = "1px solid var(--line)"
+    webkit_backdrop_filter = "blur(12px)"
+    background = "#0b0e16e0"
+    flex_direction = "column"
+    padding = "0"
+    display = "flex"
+  end
+  rule "html[data-theme=light] #comlink-site .bar"
+    background = "#ffffffe6"
+  end
+  rule "#comlink-site .bar-top"
+    gap = "clamp(10px,1.8vw,20px)"
+    min_height = "54px"
+    padding_block = "7px"
+  end
+  rule "#comlink-site .brand"
+    letter_spacing = "-.045em"
+    flex_shrink = "0"
+    align_items = "center"
+    gap = "8px"
+    font_size = "19px"
+    font_weight = "650"
+    line_height = "1.1"
+    display = "flex"
+  end
+  rule "#comlink-site .brand-layer"
+    border = "1px solid color-mix(in srgb, var(--action) 42%, transparent)"
+    background = "color-mix(in srgb, var(--action) 14%, transparent)"
+    color = "var(--action)"
+    font = "700 10.5px/1.2 var(--mono)"
+    letter_spacing = ".04em"
+    border_radius = "4px"
+    padding = "2px 6px"
+  end
+  rule "#comlink-site .sig"
+    width = "28px"
+    height = "28px"
+    color = "var(--action)"
+    flex = "none"
+  end
+  rule "#comlink-site .eco-rail"
+    scrollbar_width = "none"
+    align_items = "center"
+    gap = "3px"
+    display = "flex"
+    overflow_x = "auto"
+  end
+  rule "#comlink-site .eco-rail::-webkit-scrollbar"
+    display = "none"
+  end
+  rule "#comlink-site .eco-pill"
+    color = "var(--dim)"
+    white_space = "nowrap"
+    border = "1px solid #0000"
+    border_radius = "6px"
+    padding = "5px 9px"
+    font_size = "12.5px"
+    font_weight = "520"
+  end
+  rule "#comlink-site .eco-pill:hover"
+    color = "var(--ink)"
+    background = "var(--raised)"
+    text_decoration = "none"
+  end
+  rule "#comlink-site .eco-pill.is-current,#comlink-site .eco-pill[aria-current=page]"
+    color = "var(--ink)"
+    background = "var(--raised)"
+    border_color = "var(--line)"
+  end
+  rule "#comlink-site .eco-dot"
+    border_radius = "50%"
+    flex_shrink = "0"
+    width = "7px"
+    height = "7px"
+  end
+  rule "#comlink-site .eco-dot-catena"
+    background = "linear-gradient(135deg, var(--cl), var(--nx), var(--fr), var(--nc))"
+  end
+  rule "#comlink-site .eco-dot-comlink"
+    background = "var(--cl)"
+  end
+  rule "#comlink-site .eco-dot-nexum"
+    background = "var(--nx)"
+  end
+  rule "#comlink-site .eco-dot-fari"
+    background = "var(--fr)"
+  end
+  rule "#comlink-site .eco-dot-nectere"
+    background = "var(--nc)"
+  end
+  rule "#comlink-site .eco-dot-cogitamus"
+    background = "#ff8e55"
+  end
+  rule "#comlink-site .eco-dot-memoria"
+    background = "#59d4be"
+  end
+  rule "html[data-theme=light] #comlink-site .eco-dot-memoria"
+    background = "#0b7365"
+  end
+  rule "#comlink-site .eco-dot-eventum"
+    background = "var(--nc)"
+  end
+  rule "#comlink-site .bar-tools"
+    flex_shrink = "0"
+    gap = "8px"
+  end
+  rule "#comlink-site .theme-btn,#comlink-site .gh-link"
+    border = "1px solid var(--line)"
+    background = "var(--raised)"
+    height = "33px"
+    color = "var(--dim)"
+    white_space = "nowrap"
+    border_radius = "7px"
+    padding = "0 10px"
+    font_size = "12px"
+    font_weight = "550"
+  end
+  rule "#comlink-site .theme-btn:hover,#comlink-site .gh-link:hover"
+    color = "var(--ink)"
+    border_color = "var(--line-hi)"
+    text_decoration = "none"
+  end
+  rule "#comlink-site .bar-sub"
+    border_top = "1px solid color-mix(in srgb, var(--line) 75%, transparent)"
+    background = "#0f131cb8"
+  end
+  rule "html[data-theme=light] #comlink-site .bar-sub"
+    background = "#edf0f68c"
+  end
+  rule "#comlink-site .bar-sub .wrap"
+    gap = "12px"
+    min_height = "40px"
+  end
+  rule "#comlink-site .bar-meta"
+    color = "var(--dim)"
+    white_space = "nowrap"
+  end
+  rule "#comlink-site .hero-actions"
+    flex_wrap = "wrap"
+    gap = "10px"
+    margin_top = "20px"
+  end
+  rule "#comlink-site .eng-cta,#comlink-site .sec-cta"
+    white_space = "nowrap"
+    border_radius = "7px"
+    padding = "9px 15px"
+    font_size = "13px"
+    font_weight = "580"
+  end
+  rule "#comlink-site .eng-cta"
+    background = "var(--action)"
+    color = "#071327"
+    border = "1px solid #0000"
+  end
+  rule "html[data-theme=light] #comlink-site .eng-cta"
+    color = "#fff"
+  end
+  rule "#comlink-site .eng-cta:hover"
+    color = "#071327"
+    filter = "brightness(1.1)"
+    text_decoration = "none"
+  end
+  rule "html[data-theme=light] #comlink-site .eng-cta:hover"
+    color = "#fff"
+  end
+  rule "#comlink-site .sec-cta"
+    background = "var(--raised)"
+    border = "1px solid var(--line)"
+    color = "var(--ink)"
+  end
+  rule "#comlink-site .sec-cta:hover"
+    border_color = "var(--action)"
+    color = "var(--action)"
+    text_decoration = "none"
+  end
+  rule "#comlink-site .beta-chip"
+    border = "1px solid color-mix(in srgb, var(--action) 40%, transparent)"
+    background = "color-mix(in srgb, var(--action) 12%, transparent)"
+    color = "var(--action)"
+    border_radius = "999px"
+    padding = "6px 10px"
+  end
+  rule "#comlink-site .sp"
+    margin_left = "auto"
+  end
+  rule "#comlink-site .act"
+    background = "var(--action)"
+    color = "#071327"
+    letter_spacing = "-.015em"
+    white_space = "nowrap"
+    border_radius = "7px"
+    align_items = "center"
+    min_height = "37px"
+    padding = "10px 15px"
+    font_size = "13px"
+    font_weight = "580"
+    line_height = "1.25"
+    display = "inline-flex"
+  end
+  rule "html[data-theme=light] #comlink-site .act"
+    color = "#fff"
+  end
+  rule "#comlink-site .act:hover"
+    filter = "brightness(1.1)"
+    text_decoration = "none"
+  end
+  rule "#comlink-site .k"
+    font = "550 10.5px/1.45 var(--mono)"
+    text_transform = "uppercase"
+    letter_spacing = ".105em"
+    color = "var(--dim)"
+  end
+  rule "#comlink-site .primary"
+    color = "var(--action)"
+  end
+  rule "#comlink-site .view"
+    flex_direction = "column"
+    padding = "clamp(26px,4vw,56px) 0 0"
+    display = "flex"
+  end
+  rule "#comlink-site h1"
+    letter_spacing = "-.057em"
+    text_wrap = "balance"
+    font = "600 clamp(32px,4.85vw,54px)/1.04 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif"
+  end
+  rule "#comlink-site .deck"
+    max_width = "65ch"
+    color = "var(--dim)"
+    text_wrap = "pretty"
+    margin_top = "13px"
+    font_size = "clamp(14px,1.65vw,17px)"
+    line_height = "1.47"
+  end
+  rule "#comlink-site .foot"
+    color = "var(--dim)"
+    align_items = "center"
+    gap = "14px"
+    padding = "20px 0"
+    font_size = "12px"
+    line_height = "1.3"
+    display = "flex"
+  end
+  rule "#comlink-site .foot a"
+    white_space = "nowrap"
+  end
+  rule "#comlink-site .icon"
+    flex_shrink = "0"
+    width = "16px"
+    height = "16px"
+  end
+  rule "#comlink-site .panel"
+    border = "1px solid var(--line)"
+    background = "var(--raised)"
+    border_radius = "10px"
+    flex_direction = "column"
+    flex = "1"
+    margin_top = "27px"
+    display = "flex"
+    overflow = "hidden"
+  end
+  rule "#comlink-site .toolbar"
+    border_bottom = "1px solid var(--line)"
+    flex_wrap = "wrap"
+    justify_content = "space-between"
+    align_items = "center"
+    gap = "12px"
+    padding = "11px 17px"
+    font_size = "13px"
+    font_weight = "550"
+    display = "flex"
+  end
+  rule "#comlink-site .seg"
+    background = "var(--layer)"
+    border_radius = "7px"
+    align_items = "center"
+    gap = "2px"
+    padding = "3px"
+    display = "flex"
+  end
+  rule "#comlink-site .seg button"
+    color = "var(--dim)"
+    white_space = "nowrap"
+    border_radius = "5px"
+    flex = "1 0 auto"
+    padding = "7px 12px"
+    font_size = "12px"
+    font_weight = "500"
+    line_height = "1.2"
+  end
+  rule "#comlink-site .seg button[aria-pressed=true]"
+    background = "var(--raised)"
+    box_shadow = "0 1px 3px #0002, 0 0 0 1px var(--line)"
+    color = "var(--ink)"
+    font_weight = "600"
+  end
+  rule "#comlink-site .seg button:hover,#comlink-site .step:hover"
+    color = "var(--action)"
+  end
+  rule "#comlink-site .circuit .intro"
+    align_items = "center"
+    gap = "12px"
+    margin_bottom = "11px"
+    display = "flex"
+  end
+  rule "#comlink-site .circuit .intro:before"
+    content = "\"\""
+    background = "var(--blue)"
+    width = "23px"
+    height = "2px"
+    display = "inline-block"
+  end
+  rule "#comlink-site .circuit .map"
+    token wire = "var(--blue)"
+    background_color = "var(--paper)"
+    background_image = "radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--wire) 10%, transparent), transparent 57%), radial-gradient(color-mix(in srgb, var(--dim) 19%, transparent) .8px, transparent .9px)"
+    background_position = "50%"
+    background_size = "auto,17px 17px"
+    flex = "1"
+    grid_template_columns = "1fr 1fr 1fr"
+    align_items = "center"
+    min_height = "clamp(221px,21vw,290px)"
+    padding = "18px 0"
+    display = "grid"
+    position = "relative"
+  end
+  rule "#comlink-site .circuit .wires"
+    width = "66.667%"
+    height = "120px"
+    position = "absolute"
+    top = "calc(50% - 24px)"
+    left = "16.666%"
+    overflow = "visible"
+    transform = "translateY(-50%)"
+  end
+  rule "#comlink-site .circuit .station"
+    text_align = "center"
+    flex_direction = "column"
+    align_items = "center"
+    gap = "4px"
+    display = "flex"
+    position = "relative"
+  end
+  rule "#comlink-site .circuit .orb"
+    background = "var(--raised)"
+    width = "62px"
+    height = "62px"
+    color = "var(--action)"
+    border = "1.4px solid color-mix(in srgb, currentColor 70%, var(--line))"
+    box_shadow = "0 0 0 6px color-mix(in srgb, currentColor 7%, transparent), 0 0 0 7px color-mix(in srgb, currentColor 12%, transparent), 0 7px 19px #07193912"
+    border_radius = "50%"
+    place_items = "center"
+    margin = "0 0 11px"
+    display = "grid"
+  end
+  rule "#comlink-site .circuit .orb svg"
+    width = "27px"
+    height = "27px"
+  end
+  rule "#comlink-site .circuit .node-title"
+    letter_spacing = "-.025em"
+    font_size = "15px"
+    font_weight = "590"
+    line_height = "1.2"
+  end
+  rule "#comlink-site .circuit .node-sub"
+    font = "11.5px/1.3 var(--mono)"
+    color = "var(--dim)"
+  end
+  rule "#comlink-site .circuit .station.peer .orb"
+    color = "var(--green)"
+  end
+  rule "#comlink-site .circuit .exchange .orb"
+    color = "var(--ink)"
+    background = "var(--raised)"
+    box_shadow = "0 0 0 6px color-mix(in srgb, var(--wire) 10%, transparent), 0 10px 28px #07193912"
+    border_color = "color-mix(in srgb, var(--wire) 40%, var(--line))"
+    border_radius = "17px"
+  end
+  rule "#comlink-site .circuit .exchange .orb svg"
+    width = "38px"
+    height = "38px"
+    color = "var(--action)"
+  end
+  rule "#comlink-site .circuit .map:is([data-state=declined],[data-state=dropped],[data-state=closed]) .peer .orb,#comlink-site .circuit .map:is([data-state=declined],[data-state=dropped],[data-state=closed]) .exchange .orb"
+    color = "var(--dim)"
+    box_shadow = "none"
+    border_style = "dashed"
+  end
+  rule "#comlink-site .circuit .trail"
+    grid_template_columns = "repeat(var(--events,5), 1fr)"
+    border_top = "1px solid var(--line)"
+    display = "grid"
+  end
+  rule "#comlink-site .circuit .step"
+    color = "var(--dim)"
+    border_bottom = "2px solid #0000"
+    padding = "13px 4px"
+    font_size = "12px"
+    font_weight = "550"
+  end
+  rule "#comlink-site .circuit .step[aria-pressed=true]"
+    color = "var(--action)"
+    border_bottom_color = "var(--action)"
+    background = "color-mix(in srgb, var(--action) 7%, var(--raised))"
+  end
+  rule "#comlink-site .circuit .step i"
+    font = "11px var(--mono)"
+  end
+  rule "#comlink-site .circuit .outcome"
+    border_top = "1px solid var(--line)"
+    align_items = "center"
+    gap = "11px"
+    min_height = "57px"
+    padding = "12px 17px"
+    font_size = "13px"
+    line_height = "1.4"
+    display = "flex"
+  end
+  rule "#comlink-site .circuit .outcome svg"
+    color = "var(--green)"
+  end
+  rule "#comlink-site .circuit .outcome.warning svg"
+    color = "var(--amber)"
+  end
+  rule "#comlink-site .circuit .outcome strong"
+    font_weight = "600"
+  end
+  rule "#comlink-site .circuit .outcome span"
+    color = "var(--dim)"
+  end
+  rule "#comlink-site .circuit .outcome .more"
+    flex_shrink = "0"
+  end
+  rule "#comlink-site .thin"
+    font_size = "11px"
+    font_family = "var(--mono)"
+    letter_spacing = ".03em"
+  end
+  rule "#comlink-site:is([data-view=guide],:has(#guide:target))"
+    token paper = "#0b1314"
+    token ink = "#edf2ed"
+    token raised = "#131d1f"
+    token line = "#2b3e3b"
+    token action = "#59d7b3"
+    token dim = "#9bb5af"
+    token gap = "clamp(20px, 5vw, 56px)"
+    token serif = "Georgia, \"Times New Roman\", serif"
+  end
+  rule "html[data-theme=light] #comlink-site:is([data-view=guide],:has(#guide:target))"
+    token paper = "#f7f7f0"
+    token ink = "#112b2a"
+    token raised = "#fdfcf6"
+    token line = "#cbd4c9"
+    token action = "#006052"
+    token dim = "#465e59"
+  end
+  rule "#comlink-site:is([data-view=guide],:has(#guide:target)) .brand"
+    font = "550 28px var(--serif)"
+    letter_spacing = "-.05em"
+  end
+  rule "#comlink-site:is([data-view=guide],:has(#guide:target)) .act"
+    border_radius = "30px"
+  end
+  rule "#comlink-site .guide .spine"
+    flex = "1"
+    grid_template_columns = "1.03fr 1fr"
+    align_items = "center"
+    gap = "12px"
+    padding = "32px 0"
+    display = "grid"
+    position = "relative"
+  end
+  rule "#comlink-site .guide .story"
+    z_index = "1"
+    position = "relative"
+  end
+  rule "#comlink-site .guide h1"
+    font = "400 clamp(40px, 6.4vw, 74px) / 1.005 var(--serif)"
+    letter_spacing = "-.061em"
+    margin = "14px 0"
+  end
+  rule "#comlink-site .guide h1 em"
+    color = "var(--action)"
+    font_weight = "400"
+  end
+  rule "#comlink-site .guide .deck"
+    max_width = "40ch"
+    font_size = "clamp(14px,1.55vw,17px)"
+  end
+  rule "#comlink-site .guide .engraving"
+    width = "100%"
+    height = "clamp(200px,26vw,302px)"
+    color = "var(--action)"
+    display = "block"
+    position = "relative"
+  end
+  rule "#comlink-site .guide .folio"
+    border_bottom = "1px solid var(--line)"
+    justify_content = "space-between"
+    align_items = "baseline"
+    gap = "10px"
+    padding_bottom = "9px"
+    display = "flex"
+  end
+  rule "#comlink-site .guide .folio h2"
+    font = "400 23px/1.25 var(--serif)"
+    letter_spacing = "-.035em"
+  end
+  rule "#comlink-site .guide .chapters"
+    grid_template_columns = "repeat(3,1fr)"
+    display = "grid"
+  end
+  rule "#comlink-site .guide .chapters button"
+    letter_spacing = "-.02em"
+    text_align = "left"
+    justify_content = "start"
+    align_items = "center"
+    gap = "11px"
+    padding = "17px 6px 16px 0"
+    font_size = "14px"
+    line_height = "1.22"
+    display = "flex"
+    box_shadow = "inset 0 2px #0000"
+  end
+  rule "#comlink-site .guide .chapters button b"
+    font = "italic 17px var(--serif)"
+    color = "var(--dim)"
+  end
+  rule "#comlink-site .guide .chapters button[aria-pressed=true]"
+    color = "var(--action)"
+    box_shadow = "inset 0 2px var(--action)"
+    font_weight = "650"
+  end
+  rule "#comlink-site .guide .chapters button:hover"
+    color = "var(--action)"
+  end
+  rule "#comlink-site .guide .chapter"
+    background = "color-mix(in srgb, var(--action) 6%, var(--paper))"
+    border_radius = "6px"
+    justify_content = "space-between"
+    align_items = "center"
+    gap = "21px"
+    min_height = "86px"
+    padding = "14px 18px"
+    display = "flex"
+  end
+  rule "#comlink-site .guide .chapter p"
+    max_width = "54ch"
+    font_size = "14px"
+  end
+  rule "#comlink-site .inspect"
+    token action = "#4f8cff"
+    token gap = "clamp(16px, 3.5vw, 37px)"
+    token paper = "#080b13"
+  end
+  rule "html[data-theme=light] #comlink-site .inspect"
+    token action = "#2b63cc"
+    token paper = "#f4f6fa"
+  end
+  rule "#comlink-site .inspect .mast"
+    justify_content = "space-between"
+    align_items = "center"
+    gap = "20px"
+    display = "flex"
+  end
+  rule "#comlink-site .inspect h1"
+    font_size = "clamp(29px,4.1vw,44px)"
+  end
+  rule "#comlink-site .inspect .panel"
+    margin_top = "21px"
+  end
+  rule "#comlink-site .inspect .trace"
+    flex = "1"
+    grid_template_columns = "34% 66%"
+    display = "grid"
+  end
+  rule "#comlink-site .inspect .events"
+    border_right = "1px solid var(--line)"
+    flex_direction = "column"
+    padding = "13px 0"
+    display = "flex"
+  end
+  rule "#comlink-site .inspect .event"
+    text_align = "left"
+    flex = "1"
+    grid_template_columns = "17px 1fr 11px"
+    align_items = "center"
+    gap = "9px"
+    padding = "12px 14px"
+    line_height = "1.3"
+    display = "grid"
+    position = "relative"
+  end
+  rule "#comlink-site .inspect .event:before"
+    content = "\"\""
+    border_left = "1px dashed var(--line)"
+    height = "100%"
+    position = "absolute"
+    top = "0"
+    left = "22px"
+  end
+  rule "#comlink-site .inspect .event:first-child:before"
+    height = "50%"
+    top = "50%"
+  end
+  rule "#comlink-site .inspect .event:not(:has(~.event:not([hidden]))):before"
+    height = "50%"
+  end
+  rule "#comlink-site .inspect .event i"
+    border = "2px solid var(--dim)"
+    background = "var(--raised)"
+    border_radius = "50%"
+    width = "11px"
+    height = "11px"
+    margin_left = "3px"
+    display = "block"
+    position = "relative"
+  end
+  rule "#comlink-site .inspect .event[aria-pressed=true]"
+    background = "color-mix(in srgb, var(--action) 8%, var(--raised))"
+    box_shadow = "inset 3px 0 var(--action)"
+    color = "var(--action)"
+  end
+  rule "#comlink-site .inspect .event[aria-pressed=true] i"
+    background = "var(--action)"
+    border_color = "var(--action)"
+    box_shadow = "0 0 0 4px color-mix(in srgb, var(--action) 13%, transparent)"
+  end
+  rule "#comlink-site .inspect .event[aria-pressed=false] .arr"
+    visibility = "hidden"
+  end
+  rule "#comlink-site .inspect .event:hover"
+    color = "var(--action)"
+  end
+  rule "#comlink-site .inspect .event strong"
+    font_size = "13px"
+    font_weight = "550"
+    display = "block"
+  end
+  rule "#comlink-site .inspect .event small"
+    font = "11px/1.6 var(--mono)"
+    color = "var(--dim)"
+  end
+  rule "#comlink-site .inspect .readout"
+    flex_direction = "column"
+    gap = "13px"
+    padding = "22px 25px 19px"
+    display = "flex"
+  end
+  rule "#comlink-site .inspect .readout h2"
+    letter_spacing = "-.04em"
+    font_size = "21px"
+    font_weight = "600"
+    line_height = "1.2"
+  end
+  rule "#comlink-site .inspect .readout p"
+    color = "var(--dim)"
+    max_width = "50ch"
+    min_height = "43px"
+    font_size = "14px"
+  end
+  rule "#comlink-site .inspect .packet"
+    background = "var(--paper)"
+    border = "1px solid var(--line)"
+    font = "12.5px/1.45 var(--mono)"
+    overflow_wrap = "anywhere"
+    border_radius = "6px"
+    grid_template_columns = "max-content minmax(0,1fr)"
+    gap = "9px 23px"
+    padding = "14px 16px"
+    display = "grid"
+  end
+  rule "#comlink-site .inspect .packet dt"
+    color = "var(--dim)"
+  end
+  rule "#comlink-site .inspect .packet dd:first-of-type"
+    color = "var(--action)"
+  end
+  rule "#comlink-site .inspect .next"
+    color = "var(--action)"
+    align_self = "flex-end"
+    margin_top = "auto"
+    padding = "6px 0"
+    font_size = "13px"
+    font_weight = "580"
+  end
+  rule "#comlink-site .inspect .micro"
+    color = "var(--dim)"
+    font = "11px var(--mono)"
+    align_items = "center"
+    gap = "7px"
+    display = "flex"
+  end
+  media "(max-width: 690px)"
+    rule "#comlink-site .bar"
+      gap = "14px"
+    end
+    rule "#comlink-site .links"
+      gap = "12px"
+    end
+    rule "#comlink-site .inspect .minor,#comlink-site .circuit .step i"
+      display = "none"
+    end
+    rule "#comlink-site .guide .chapters button"
+      gap = "7px"
+      font_size = "13px"
+    end
+    rule "#comlink-site .inspect .event small"
+      font_size = "10px"
+    end
+    rule "#comlink-site .inspect .readout"
+      padding = "17px"
+    end
+    rule "#comlink-site .inspect .packet"
+      gap = "9px"
+    end
+    rule "#comlink-site .inspect .trace"
+      grid_template_columns = "36% 64%"
+    end
+  end
+  media "(max-width: 550px)"
+    rule "#comlink-site"
+      token gap = "16px"
+    end
+    rule "#comlink-site .bar-top"
+      gap = "8px"
+      min_height = "48px"
+    end
+    rule "#comlink-site .gh-link"
+      display = "none"
+    end
+    rule "#comlink-site .act"
+      padding = "8px 11px"
+      font_size = "12px"
+    end
+    rule "#comlink-site .brand"
+      gap = "6px"
+      font_size = "20px"
+    end
+    rule "#comlink-site .sig"
+      width = "26px"
+      height = "26px"
+    end
+    rule "#comlink-site .foot"
+      flex_wrap = "wrap"
+      gap = "10px"
+      font_size = "11.5px"
+    end
+    rule "#comlink-site .view"
+      padding_top = "24px"
+    end
+    rule "#comlink-site .deck"
+      margin_top = "10px"
+      font_size = "14px"
+    end
+    rule "#comlink-site .toolbar"
+      gap = "9px"
+      padding = "10px 12px"
+    end
+    rule "#comlink-site .seg"
+      width = "100%"
+    end
+    rule "#comlink-site .seg button"
+      padding = "8px 4px"
+      font_size = "12px"
+    end
+    rule "#comlink-site .panel"
+      margin_top = "18px"
+    end
+    rule "#comlink-site .circuit .map"
+      min_height = "160px"
+    end
+    rule "#comlink-site .circuit .wires"
+      height = "70px"
+      top = "calc(50% - 21px)"
+    end
+    rule "#comlink-site .circuit .orb"
+      width = "44px"
+      height = "44px"
+      box_shadow = "0 0 0 3px color-mix(in srgb, currentColor 10%, transparent)"
+      margin_bottom = "7px"
+    end
+    rule "#comlink-site .circuit .orb svg"
+      width = "21px"
+      height = "21px"
+    end
+    rule "#comlink-site .circuit .exchange .orb"
+      border_radius = "12px"
+    end
+    rule "#comlink-site .circuit .exchange .orb svg"
+      width = "29px"
+      height = "29px"
+    end
+    rule "#comlink-site .circuit .node-title"
+      font_size = "13px"
+    end
+    rule "#comlink-site .circuit .node-sub"
+      font_size = "10.5px"
+    end
+    rule "#comlink-site .circuit .step"
+      letter_spacing = "-.025em"
+      padding = "12px 2px"
+      font_size = "11px"
+    end
+    rule "#comlink-site .circuit .outcome"
+      min_height = "83px"
+      padding = "10px"
+      font_size = "12.5px"
+    end
+    rule "#comlink-site .circuit .outcome strong"
+      display = "block"
+    end
+    rule "#comlink-site .guide .spine"
+      grid_template_columns = "1fr"
+      gap = "0"
+      padding = "22px 0 12px"
+    end
+    rule "#comlink-site .guide h1"
+      margin = "11px 0"
+      font_size = "clamp(38px,10vw,50px)"
+    end
+    rule "#comlink-site .guide .engraving"
+      width = "100%"
+      height = "clamp(117px,36vw,168px)"
+    end
+    rule "#comlink-site .guide .folio h2"
+      font_size = "21px"
+    end
+    rule "#comlink-site .guide .chapters button"
+      flex_direction = "column"
+      align_items = "flex-start"
+      gap = "4px"
+      padding = "10px 5px 12px 0"
+      font_size = "12px"
+    end
+    rule "#comlink-site .guide .chapter"
+      flex_direction = "column"
+      align_items = "start"
+      gap = "12px"
+      padding = "14px"
+      font_size = "13px"
+    end
+    rule "#comlink-site .guide .chapter p"
+      font_size = "13px"
+    end
+    rule "#comlink-site .inspect .trace"
+      flex_direction = "column"
+      display = "flex"
+    end
+    rule "#comlink-site .inspect .events"
+      grid_template_columns = "repeat(var(--events,5), 1fr)"
+      border_right = "0"
+      border_bottom = "1px solid var(--line)"
+      padding = "0"
+      display = "grid"
+    end
+    rule "#comlink-site .inspect .event"
+      text_align = "center"
+      word_break = "normal"
+      flex_direction = "column"
+      justify_content = "flex-start"
+      gap = "5px"
+      padding = "10px 1px"
+      display = "flex"
+    end
+    rule "#comlink-site .inspect .event strong"
+      font_size = "11px"
+    end
+    rule "#comlink-site .inspect .event[aria-pressed=true]"
+      box_shadow = "inset 0 -2px var(--action)"
+    end
+    rule "#comlink-site .inspect .event:before,#comlink-site .inspect .event .arr,#comlink-site .inspect .event small"
+      display = "none"
+    end
+    rule "#comlink-site .inspect .readout p"
+      min_height = "auto"
+      font_size = "13px"
+    end
+    rule "#comlink-site .inspect .readout"
+      flex = "1"
+      gap = "12px"
+      padding = "15px"
+    end
+    rule "#comlink-site .inspect .packet"
+      gap = "8px 11px"
+      padding = "12px"
+      font_size = "11.5px"
+    end
+    rule "#comlink-site .seg button"
+      flex = "1 1 0"
+    end
+  end
+  media "(pointer: coarse)"
+    rule "#comlink-site :is(button,.act)"
+      min_height = "44px"
+    end
+  end
+  rule "#comlink-site .wrap"
+    width = "min(1160px, 100% - var(--gap) * 2)"
+    margin_inline = "auto"
+  end
+  rule "#comlink-site>.wrap"
+    flex_direction = "column"
+    flex = "1"
+    display = "flex"
+  end
+  rule "#comlink-site main"
+    flex = "1"
+    padding_bottom = "28px"
+  end
+  rule "#comlink-site :focus-visible"
+    outline = "2px solid var(--action)"
+    outline_offset = "3px"
+  end
+  rule "#comlink-site h1:focus,#comlink-site main:focus"
+    outline = "0"
+  end
+  rule "#comlink-site .skip"
+    z_index = "10"
+    background = "var(--raised)"
+    padding = "8px"
+    position = "absolute"
+    top = "6px"
+    left = "6px"
+    transform = "translateY(-140%)"
+  end
+  rule "#comlink-site .skip:focus"
+    transform = "none"
+  end
+  rule "#comlink-site .bar"
+    z_index = "5"
+    position = "sticky"
+    top = "0"
+  end
+  rule "#comlink-site .sections"
+    align_self = "stretch"
+    align_items = "stretch"
+    gap = "clamp(14px,2.2vw,26px)"
+    display = "flex"
+  end
+  rule "#comlink-site .sections a"
+    color = "var(--dim)"
+    white_space = "nowrap"
+    border_bottom = "2px solid #0000"
+    padding_block = "8px"
+    font_size = "13px"
+    font_weight = "540"
+  end
+  rule "#comlink-site .sections a:is([aria-current=page],:hover),#comlink-site .more"
+    color = "var(--action)"
+    border_color = "currentColor"
+    text_decoration = "none"
+  end
+  rule "#comlink-site .sections a.eng-tab"
+    color = "var(--ink)"
+    font_weight = "600"
+  end
+  rule "#comlink-site .eng-pill"
+    background = "color-mix(in srgb, var(--action) 16%, transparent)"
+    border = "1px solid color-mix(in srgb, var(--action) 42%, transparent)"
+    color = "var(--action)"
+    font = "600 10.5px/1.3 var(--mono)"
+    border_radius = "999px"
+    padding = "1px 6px"
+  end
+  rule "#comlink-site .brand:hover"
+    text_decoration = "none"
+  end
+  rule "#comlink-site .more"
+    font_size = "13px"
+    font_weight = "570"
+  end
+  rule "#comlink-site .more:hover"
+    text_decoration = "underline"
+  end
+  rule "#comlink-site .view"
+    scroll_margin_top = "90px"
+  end
+  rule "#comlink-site:not([data-ready]) .view:not(:target)"
+    display = "none"
+  end
+  rule "#comlink-site:not([data-ready]):not(:has(.view:target)) .circuit"
+    display = "flex"
+  end
+  rule "#comlink-site:not([data-ready]) :is(.events,.chapters,.next,.seg,.trail)"
+    display = "none"
+  end
+  rule "#comlink-site:not([data-ready]) .trace"
+    display = "block"
+  end
+  rule "#comlink-site:not([data-ready]) .chapter+.chapter"
+    margin_top = "12px"
+  end
+  rule "#comlink-site:not([data-ready]) noscript a"
+    color = "var(--action)"
+    text_decoration = "underline"
+  end
+  rule "#comlink-site .copy-feedback:not(:empty)"
+    z_index = "8"
+    background = "var(--ink)"
+    color = "var(--paper)"
+    border_radius = "10px"
+    width = "max-content"
+    max_width = "min(460px,90vw)"
+    padding = "15px 18px"
+    line_height = "1.5"
+    position = "fixed"
+    bottom = "24px"
+    left = "50%"
+    transform = "translate(-50%)"
+    box_shadow = "0 5px 27px #0003"
+  end
+  rule "#comlink-site textarea"
+    border = "1px solid var(--line)"
+    background = "var(--raised)"
+    width = "100%"
+    height = "220px"
+    color = "var(--ink)"
+    font = "14px/1.55 var(--mono)"
+    border_radius = "8px"
+    margin_top = "20px"
+    padding = "17px"
+    display = "block"
+  end
+  rule "#comlink-site .foot a:hover"
+    color = "var(--action)"
+  end
+  rule "#comlink-site .foot .row"
+    gap = "7px"
+  end
+  rule "#comlink-site .panel"
+    box_shadow = "0 8px 40px #05091405"
+  end
+  rule "#comlink-site .bottom"
+    border_top = "1px solid var(--line)"
+    color = "var(--dim)"
+    flex_wrap = "wrap"
+    justify_content = "space-between"
+    align_items = "center"
+    gap = "16px"
+    padding = "21px 0 25px"
+    font_size = "12px"
+    display = "flex"
+  end
+  rule "#comlink-site .bottom nav"
+    flex_wrap = "wrap"
+    gap = "16px"
+  end
+  rule "#comlink-site #public-stats"
+    flex_wrap = "wrap"
+    justify_content = "end"
+    gap = "3px 16px"
+    font_size = "11.5px"
+    display = "flex"
+  end
+  rule "#comlink-site #stats-note"
+    text_align = "right"
+    width = "100%"
+    max_width = "58ch"
+  end
+  rule "#comlink-site #public-stats:has([hidden]) #stats-note"
+    display = "none"
+  end
+  rule "#comlink-site #public-stats b"
+    color = "var(--ink)"
+    font_weight = "600"
+  end
+  rule "#comlink-site .notes"
+    border_top = "1px solid var(--line)"
+    margin_top = "12px"
+  end
+  rule "#comlink-site details"
+    border_bottom = "1px solid var(--line)"
+  end
+  rule "#comlink-site summary"
+    cursor = "pointer"
+    letter_spacing = "-.022em"
+    justify_content = "space-between"
+    align_items = "center"
+    gap = "16px"
+    padding = "19px 0"
+    font_size = "16px"
+    font_weight = "540"
+    list_style = "none"
+    display = "flex"
+  end
+  rule "#comlink-site summary::-webkit-details-marker"
+    display = "none"
+  end
+  rule "#comlink-site summary:hover"
+    color = "var(--action)"
+  end
+  rule "#comlink-site summary:after"
+    content = "\"+\""
+    font = "18px var(--mono)"
+    color = "var(--dim)"
+  end
+  rule "#comlink-site details[open] summary:after"
+    content = "\"\u2212\""
+  end
+  rule "#comlink-site details p"
+    max_width = "78ch"
+    color = "var(--dim)"
+    margin = "0 0 16px"
+    font_size = "15px"
+    line_height = "1.6"
+  end
+  rule "#comlink-site details a"
+    color = "var(--action)"
+    margin = "0 0 20px"
+  end
+  rule "#comlink-site code"
+    font = ".93em/1.45 var(--mono)"
+    overflow_wrap = "anywhere"
+    color = "var(--ink)"
+  end
+  rule "#comlink-site .resources"
+    flex_wrap = "wrap"
+    gap = "0 22px"
+    display = "flex"
+  end
+  rule "#comlink-site .caller-wire"
+    color = "var(--blue)"
+  end
+  rule "#comlink-site .peer-wire"
+    color = "var(--mint)"
+  end
+  rule "#comlink-site :is(.interrupted,.break,.warning .ok,.outcome:not(.warning) .warn),#comlink-site .map:is([data-state=reply],[data-state=connected]) .forward,#comlink-site .map:not([data-state=reply]):not([data-state=connected]) .reverse,#comlink-site .map:is([data-state=declined],[data-state=closed],[data-state=dropped]) :is(.arrow,.strand),#comlink-site .map[data-state=ringing] .strand"
+    display = "none"
+  end
+  rule "#comlink-site .map:is([data-state=ringing],[data-state=declined],[data-state=closed],[data-state=dropped]) .interrupted"
+    color = "var(--dim)"
+    opacity = ".7"
+    display = "block"
+  end
+  rule "#comlink-site .map:is([data-state=dropped],[data-state=declined]) .break"
+    color = "var(--amber)"
+    display = "block"
+  end
+  rule "#comlink-site .map[data-state=connected] .strand"
+    scale = "1 .42"
+  end
+  rule "#comlink-site .map[data-state=sending] .strand"
+    scale = "1 .73"
+  end
+  rule "#comlink-site .strand"
+    transition = "scale .35s"
+  end
+  rule "#comlink-site .circuit .step:hover,#comlink-site .guide .chapters button:hover"
+    background = "color-mix(in srgb, var(--action) 6%, var(--raised))"
+    color = "var(--action)"
+  end
+  rule "#comlink-site .circuit .outcome p"
+    flex = "1"
+  end
+  rule "#comlink-site .inspect .record"
+    gap = "14px"
+    display = "grid"
+  end
+  rule "#comlink-site .inspect .packet dd:last-child"
+    color = "var(--dim)"
+  end
+  rule "#comlink-site .inspect :is([data-state=reply],[data-state=closed]) dd:last-child"
+    color = "var(--green)"
+  end
+  rule "#comlink-site .inspect :is([data-state=dropped],[data-state=declined]) dd:last-child"
+    color = "var(--amber)"
+  end
+  rule "#comlink-site .inspect .event strong"
+    font_size = "14px"
+  end
+  rule "#comlink-site .inspect .event"
+    padding_block = "15px"
+  end
+  rule "#comlink-site .inspect .readout"
+    gap = "22px"
+    padding = "clamp(20px,3vw,35px)"
+  end
+  rule "#comlink-site .inspect .packet"
+    font_size = "13px"
+  end
+  rule "#comlink-site .guide"
+    padding_top = "0"
+  end
+  rule "#comlink-site .guide .engraving .second"
+    color = "var(--green)"
+  end
+  rule "#comlink-site .guide .return-path,#comlink-site .guide .shared"
+    opacity = "0"
+    transition = "opacity .3s"
+  end
+  rule "#comlink-site .guide:not([data-stage=\"0\"]) .return-path,#comlink-site .guide[data-stage=\"2\"] .shared"
+    opacity = "1"
+  end
+  rule "#comlink-site .guide .loop"
+    transition = "opacity .4s"
+  end
+  rule "#comlink-site .guide[data-stage=\"1\"] .loop:nth-child(odd)"
+    opacity = ".18"
+  end
+  rule "#comlink-site .guide[data-stage=\"2\"] .loop:nth-child(2n)"
+    opacity = ".26"
+  end
+  rule "#comlink-site .guide .chapters button"
+    padding_block = "20px"
+    font_size = "16px"
+  end
+  rule "#comlink-site .guide .chapter"
+    min_height = "112px"
+    padding = "21px 24px"
+  end
+  rule "#comlink-site .chapter p a"
+    color = "var(--action)"
+    text_underline_offset = "2px"
+    text_decoration = "underline"
+    display = "inline"
+  end
+  rule "#comlink-site .guide .chapter p"
+    max_width = "72ch"
+    font_size = "15px"
+    line_height = "1.5"
+  end
+  rule "#comlink-site .act"
+    flex_shrink = "0"
+  end
+  media "(max-width: 950px)"
+    rule "#comlink-site .bar-meta"
+      display = "none"
+    end
+    rule "#comlink-site .guide .chapters button"
+      font_size = "14px"
+    end
+    rule "#comlink-site .circuit .outcome"
+      flex_wrap = "wrap"
+    end
+    rule "#comlink-site .circuit .outcome .more"
+      margin_left = "0"
+    end
+    rule "#comlink-site .inspect .event"
+      padding_block = "13px"
+    end
+  end
+  media "(max-width: 720px)"
+    rule "#comlink-site .bar-top"
+      flex_wrap = "wrap"
+      gap = "8px 10px"
+      padding_block = "8px"
+    end
+    rule "#comlink-site .eco-rail"
+      border_top = "1px solid color-mix(in srgb, var(--line) 55%, transparent)"
+      order = "3"
+      width = "100%"
+      padding_top = "4px"
+    end
+    rule "#comlink-site .bar-sub .sections"
+      gap = "4px"
+      width = "100%"
+      overflow_x = "auto"
+    end
+    rule "#comlink-site .sections a"
+      flex = "1"
+      min_height = "40px"
+    end
+    rule "#comlink-site .bar .act"
+      min_height = "36px"
+    end
+    rule "#comlink-site .guide .chapter"
+      padding = "16px"
+    end
+    rule "#comlink-site .guide .chapter p"
+      font_size = "14px"
+    end
+    rule "#comlink-site .circuit .outcome"
+      grid_template_columns = "16px 1fr"
+      align_items = "start"
+      gap = "6px 10px"
+      display = "grid"
+    end
+    rule "#comlink-site .outcome .icon"
+      margin_top = "2px"
+    end
+    rule "#comlink-site .circuit .outcome .more"
+      grid_column = "2"
+      justify_self = "start"
+      padding = "6px 0"
+    end
+    rule "#comlink-site .bottom #public-stats"
+      justify_content = "start"
+    end
+    rule "#comlink-site .bottom #stats-note"
+      text_align = "left"
+    end
+    rule "#comlink-site .guide .chapters button"
+      font_size = "13px"
+    end
+    rule "#comlink-site .inspect .readout"
+      padding = "16px"
+    end
+    rule "#comlink-site .inspect .packet"
+      font_size = "12px"
+    end
+    rule "#comlink-site .inspect .event small"
+      font_size = "10.5px"
+    end
+    rule "#comlink-site .inspect .toolbar"
+      gap = "9px"
+    end
+    rule "#comlink-site .inspect .event strong"
+      font_size = "13px"
+    end
+    rule "#comlink-site .inspect .toolbar .minor"
+      display = "none"
+    end
+  end
+  media "(max-width: 550px)"
+    rule "#comlink-site .act .icon"
+      display = "none"
+    end
+    rule "#comlink-site .guide .chapters button"
+      text_wrap = "balance"
+      padding = "12px 13px 14px 0"
+      font_size = "13px"
+    end
+    rule "#comlink-site .guide .chapter"
+      justify_content = "start"
+      min_height = "154px"
+    end
+    rule "#comlink-site .guide .chapter p"
+      font_size = "13.5px"
+    end
+    rule "#comlink-site .guide .spine"
+      padding_top = "30px"
+    end
+    rule "#comlink-site .guide .engraving"
+      height = "clamp(140px,40vw,185px)"
+      margin = "10px 0"
+    end
+    rule "#comlink-site .inspect .events"
+      grid_template_columns = "repeat(var(--events,5), 1fr)"
+    end
+    rule "#comlink-site .inspect .event strong"
+      font_size = "11.5px"
+    end
+    rule "#comlink-site .inspect .record"
+      gap = "11px"
+    end
+    rule "#comlink-site .inspect .packet"
+      gap = "9px"
+      font_size = "11px"
+    end
+    rule "#comlink-site .inspect .readout"
+      gap = "12px"
+    end
+    rule "#comlink-site .foot"
+      flex_wrap = "wrap"
+      gap = "10px"
+    end
+    rule "#comlink-site .foot .row"
+      gap = "5px"
+    end
+    rule "#comlink-site .foot .row .icon"
+      width = "13px"
+    end
+    rule "#comlink-site .bottom nav"
+      gap = "12px"
+    end
+    rule "#comlink-site .circuit .map"
+      min_height = "182px"
+    end
+    rule "#comlink-site .circuit .step"
+      font_size = "11.5px"
+    end
+    rule "#comlink-site .thin"
+      font_size = "10px"
+    end
+    rule "#comlink-site .circuit .outcome"
+      padding = "13px 12px"
+    end
+  end
+  media "(prefers-reduced-motion: reduce)"
+    rule "#comlink-site *"
+      transition = "none" important
+    end
+  end
+end

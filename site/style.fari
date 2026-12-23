@@ -1,0 +1,393 @@
+fari 4
+export stylesheet comlink_site_style
+  rule ".hero"
+    position = "relative"
+    background = "#ff4d1f"
+    color = "#17110f"
+    overflow = "clip"
+  end
+  rule ".hero .tx"
+    position = "absolute"
+    left = "var(--pad)"
+    right = "var(--pad)"
+    top = "clamp(18px,2.5vw,38px)"
+    z_index = "2"
+  end
+  rule ".hero h1"
+    font_size = "clamp(46px,9.5vw,138px)"
+    line_height = ".92"
+    letter_spacing = "-.05em"
+  end
+  rule ".small-art"
+    display = "none"
+  end
+  rule ".intro-band"
+    padding = "clamp(56px,5.6vw,88px) var(--pad)"
+    display = "grid"
+    grid_template_columns = "minmax(0,1.25fr) minmax(0,1fr)"
+    gap = "32px clamp(32px,5.5vw,80px)"
+    align_items = "start"
+  end
+  rule ".intro-band h2"
+    font_size = "clamp(34px,4.17vw,62px)"
+    line_height = "1"
+    letter_spacing = "-.035em"
+  end
+  rule ".intro-band .lede"
+    font_size = "1.15rem"
+    line_height = "1.58"
+    color = "#fff1d6"
+  end
+  rule ".intro-band .cta.solid"
+    background = "#ff4d1f"
+    border_color = "#ff4d1f"
+    color = "#17110f"
+  end
+  rule ".intro-band .cta"
+    border_color = "#fff1d6"
+    color = "#fff1d6"
+  end
+  rule ".cid-wrap"
+    display = "grid"
+    grid_template_columns = "minmax(0,1.35fr) minmax(0,1fr)"
+    gap = "32px var(--gap)"
+    align_items = "center"
+    margin_top = "34px"
+  end
+  rule ".cid-stage"
+    cursor = "pointer"
+    border = "4px solid #17110f"
+    border_radius = "14px"
+    overflow = "hidden"
+    background = "#ff4d1f"
+  end
+  rule ".cid-stage .cid-art"
+    display = "block"
+    width = "100%"
+    height = "auto"
+  end
+  rule ".cid-controls"
+    display = "flex"
+    flex_wrap = "wrap"
+    gap = "12px"
+    margin_top = "22px"
+  end
+  rule ".cid-btn"
+    min_height = "48px"
+    padding = "0 22px"
+    border = "3px solid #17110f"
+    border_radius = "10px"
+    background = "none"
+    color = "#17110f"
+    font_weight = "700"
+    font_size = ".96rem"
+  end
+  rule ".cid-btn:hover"
+    text_decoration = "underline 2px"
+    text_underline_offset = "4px"
+  end
+  rule ".cid-btn-strong"
+    background = "#17110f"
+    color = "#fff1d6"
+  end
+  rule ".cid-reply"
+    font_size = "1.12rem"
+    font_weight = "600"
+    line_height = "1.5"
+    min_height = "3.2em"
+  end
+  rule ".cid-disclosure"
+    margin_top = "14px"
+    font_size = ".88rem"
+  end
+  rule ".call-map"
+    margin_top = "clamp(34px,3.4vw,64px)"
+  end
+  rule ".call-who"
+    display = "grid"
+    grid_template_columns = "repeat(3,minmax(0,1fr))"
+    gap = "14px"
+    margin_top = "10px"
+  end
+  rule ".call-who div:nth-child(2)"
+    text_align = "center"
+  end
+  rule ".call-who div:nth-child(3)"
+    text_align = "right"
+  end
+  rule ".call-who dt"
+    font_family = "var(--display)"
+    font_size = "clamp(17px,1.7vw,26px)"
+    line_height = "1.15"
+  end
+  rule ".call-who dd"
+    margin_top = "4px"
+    color = "#ffb39a"
+    font_weight = "600"
+  end
+  rule ".cm-loose,.cm-send,.cm-reply"
+    display = "none"
+  end
+  rule "[data-state=\"sending\"] .cm-send,[data-state=\"reply\"] .cm-reply,[data-state=\"dropped\"] .cm-loose"
+    display = "block"
+  end
+  rule "[data-state=\"ringing\"] .cm-b"
+    stroke_dasharray = "1 30"
+    opacity = ".7"
+  end
+  rule "[data-state=\"declined\"] .cm-a,[data-state=\"declined\"] .cm-b,[data-state=\"declined\"] .cm-x,[data-state=\"closed\"] .cm-a,[data-state=\"closed\"] .cm-b,[data-state=\"closed\"] .cm-x,[data-state=\"dropped\"] .cm-b"
+    display = "none"
+  end
+  rule "[data-state=\"declined\"] .cm-ja,[data-state=\"declined\"] .cm-jb,[data-state=\"closed\"] .cm-ja,[data-state=\"closed\"] .cm-jb"
+    fill = "#6b5a50"
+  end
+  rule ".steps"
+    display = "grid"
+    grid_template_columns = "repeat(5,minmax(0,1fr))"
+    gap = "0 clamp(12px,2vw,34px)"
+    margin_top = "clamp(30px,3vw,54px)"
+    border_bottom = "3px solid var(--hair)"
+  end
+  rule ".steps.three"
+    grid_template_columns = "repeat(3,minmax(0,1fr))"
+  end
+  rule ".step"
+    display = "flex"
+    align_items = "baseline"
+    gap = "10px"
+    min_height = "56px"
+    margin_bottom = "-3px"
+    padding = "10px 0 14px"
+    border = "0"
+    border_bottom = "7px solid transparent"
+    background = "none"
+    font_weight = "600"
+    text_align = "left"
+  end
+  rule ".step b"
+    font_family = "var(--display)"
+    font_weight = "var(--dw)"
+    font_size = "1.5rem"
+    line_height = "1"
+    color = "var(--cite)"
+  end
+  rule ".step:hover span"
+    text_decoration = "underline 2px"
+    text_underline_offset = "5px"
+  end
+  rule ".step[aria-pressed=\"true\"]"
+    border_bottom_color = "var(--acc)"
+  end
+  rule ".say"
+    margin_top = "32px"
+    min_height = "9.5em"
+  end
+  rule ".say-big"
+    font_family = "var(--display)"
+    font_size = "clamp(30px,3.4vw,60px)"
+    line_height = "1.04"
+    letter_spacing = "-.03em"
+  end
+  rule ".say .lede"
+    margin_top = "14px"
+  end
+  rule ".big"
+    font_size = "clamp(26px,2.6vw,46px)"
+    letter_spacing = "-.025em"
+    line_height = "1.08"
+  end
+  rule ".insp"
+    margin_top = "34px"
+  end
+  rule ".insp-title"
+    margin_top = "6px"
+    font_size = "clamp(26px,2.8vw,50px)"
+    letter_spacing = "-.03em"
+    line_height = "1.06"
+  end
+  rule ".insp-know"
+    display = "grid"
+    grid_template_columns = "repeat(3,minmax(0,1fr))"
+    gap = "28px clamp(28px,4vw,80px)"
+    margin_top = "28px"
+    min_height = "8.4em"
+  end
+  rule ".insp-know dt"
+    font_weight = "700"
+    color = "#a32a06"
+  end
+  rule ".insp-know dd"
+    margin_top = "8px"
+    font_size = "1.1rem"
+    line_height = "1.5"
+  end
+  rule ".ft-small"
+    display = "none"
+  end
+  rule ".ft-node"
+    cursor = "pointer"
+  end
+  rule ".ft-node:focus-visible"
+    outline = "none"
+  end
+  rule ".ft-node:focus-visible circle"
+    stroke = "#fff1d6"
+    stroke_width = "5"
+  end
+  rule ".ft-node.is-next circle"
+    fill = "#ff4d1f"
+  end
+  rule ".ft-node.is-next text"
+    fill = "#17110f"
+  end
+  rule ".ft-node.is-active circle"
+    fill = "#fff1d6"
+    stroke_width = "5"
+  end
+  rule ".ft-node.is-active text"
+    fill = "#17110f"
+  end
+  rule ".ft-panel"
+    display = "grid"
+    grid_template_columns = "minmax(0,1.35fr) minmax(0,1fr)"
+    gap = "34px var(--gap)"
+    margin_top = "44px"
+    align_items = "start"
+  end
+  rule ".ft-verdict"
+    font_family = "var(--display)"
+    font_size = "clamp(38px,4.8vw,86px)"
+    line_height = "1"
+    letter_spacing = "-.035em"
+  end
+  rule ".ft-effect"
+    margin_top = "14px"
+    font_size = "1.18rem"
+    font_weight = "700"
+  end
+  rule ".ft-effect.is-held"
+    color = "#fff1d6"
+  end
+  rule ".ft-detail"
+    margin_top = "8px"
+    max_width = "46ch"
+    min_height = "6.4em"
+    font_size = "1.08rem"
+  end
+  rule ".ft-ask"
+    font_weight = "700"
+  end
+  rule ".ft-ask+.picks"
+    margin_top = "12px"
+  end
+  rule ".chapter"
+    padding_top = "28px"
+  end
+  rule ".chapter p"
+    max_width = "64ch"
+    font_size = "1.05rem"
+  end
+  rule ".cmd"
+    display = "grid"
+    grid_template_columns = "minmax(0,1fr) auto"
+    gap = "12px"
+    align_items = "start"
+    margin_top = "16px"
+  end
+  rule ".brief-text"
+    display = "block"
+    width = "100%"
+    margin_top = "16px"
+    padding = "18px"
+    border = "3px solid #17110f"
+    border_radius = "10px"
+    background = "#17110f"
+    color = "#fff1d6"
+    font_family = "var(--mono)"
+    font_size = ".82rem"
+    line_height = "1.55"
+    resize = "vertical"
+  end
+  rule ".copy-msg"
+    margin_top = "12px"
+    font_weight = "600"
+    min_height = "1.5em"
+    color = "#a32a06"
+  end
+  rule ".notes-acc"
+    border_top = "2px solid #b89c80"
+  end
+  rule ".notes-acc details"
+    border_bottom = "2px solid #b89c80"
+    padding = "8px 0"
+  end
+  rule ".notes-acc details p"
+    margin = "8px 0 12px"
+    max_width = "68ch"
+  end
+  rule ".res-links"
+    display = "flex"
+    flex_wrap = "wrap"
+    gap = "10px 22px"
+    margin_bottom = "10px"
+    font_weight = "600"
+    font_size = ".92rem"
+  end
+  media "(max-width: 900px)"
+    rule ".wide-art"
+      display = "none"
+    end
+    rule ".small-art"
+      display = "block"
+    end
+    rule ".small-art .art"
+      max_width = "640px"
+      margin = "0 auto"
+    end
+    rule ".hero .tx"
+      position = "static"
+      padding = "24px var(--pad) 0"
+    end
+    rule ".hero h1"
+      font_size = "clamp(46px,13vw,92px)"
+    end
+    rule ".intro-band,.cid-wrap,.ft-panel"
+      grid_template_columns = "minmax(0,1fr)"
+    end
+    rule ".cmd"
+      grid_template_columns = "minmax(0,1fr)"
+    end
+    rule ".ft-wide"
+      display = "none"
+    end
+    rule ".ft-small"
+      display = "block"
+      max_width = "560px"
+    end
+    rule ".insp-know"
+      grid_template_columns = "minmax(0,1fr)"
+      gap = "20px"
+      min_height = "0"
+    end
+  end
+  media "(max-width: 760px)"
+    rule ".step"
+      flex_direction = "column"
+      gap = "6px"
+      align_items = "flex-start"
+      padding = "8px 0 10px"
+      font_size = ".92rem"
+      line_height = "1.25"
+    end
+    rule ".step b"
+      font_size = "1.25rem"
+    end
+    rule ".call-who dd"
+      font_size = ".88rem"
+      line_height = "1.35"
+    end
+    rule ".say"
+      min_height = "12em"
+    end
+  end
+end

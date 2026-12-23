@@ -1,0 +1,323 @@
+fari 4
+export stylesheet comlink_site_identity
+  rule ".vh"
+    position = "absolute"
+    width = "1px"
+    height = "1px"
+    overflow = "hidden"
+    clip_path = "inset(50%)"
+    white_space = "nowrap"
+  end
+  rule ".deep"
+    background = "var(--deep)"
+    color = "#fff1d6"
+    token ink = "#fff1d6"
+    token mut = "#e0ceb4"
+    token acc = "#ff4d1f"
+    token hot = "#ff4d1f"
+    token cite = "#ffb39a"
+    token hair = "#4a3b34"
+    token cta_c = "#fff1d6"
+    token cta_bg = "#ff4d1f"
+    token cta_ink = "#17110f"
+  end
+  rule ".raise"
+    background = "var(--raise)"
+    color = "#17110f"
+    token ink = "#17110f"
+    token mut = "#3a2b25"
+    token acc = "#ff4d1f"
+    token hot = "#a32a06"
+    token cite = "#a32a06"
+    token hair = "#b89c80"
+    token cta_c = "#17110f"
+    token cta_bg = "#17110f"
+    token cta_ink = "#fff1d6"
+  end
+  rule ".warm"
+    background = "#ff4d1f"
+    color = "#17110f"
+    token ink = "#17110f"
+    token mut = "#2c1912"
+    token acc = "#17110f"
+    token hot = "#fff1d6"
+    token cite = "#17110f"
+    token hair = "#9e2a0c"
+    token cta_c = "#17110f"
+    token cta_bg = "#17110f"
+    token cta_ink = "#fff1d6"
+  end
+  rule ".deep .code"
+    background = "#251c18"
+    color = "#fff1d6"
+    border = "2px solid #4a3b34"
+  end
+  rule ".raise .code,.warm .code"
+    background = "#17110f"
+    color = "#fff1d6"
+  end
+  rule ".foot"
+    background = "var(--deep)"
+    color = "#fff1d6"
+    token ink = "#fff1d6"
+    token mut = "#d4bfa3"
+    token hair = "#4a3b34"
+  end
+  rule ".foot a"
+    text_decoration = "underline 1px #ff7a52"
+  end
+  rule ".foot a:hover"
+    text_decoration = "underline 2px #ff7a52"
+  end
+  rule ".tap,.chip"
+    display = "inline-flex"
+    align_items = "center"
+    justify_content = "center"
+    gap = "8px"
+    min_height = "46px"
+    padding = "8px 18px"
+    border = "3px solid var(--cta-c)"
+    border_radius = "10px"
+    background = "none"
+    font_weight = "700"
+    font_size = ".94rem"
+    line_height = "1.2"
+    text_decoration = "none"
+    text_align = "left"
+  end
+  rule ".tap:hover,.chip:hover"
+    text_decoration = "underline 2px"
+    text_underline_offset = "4px"
+  end
+  rule ".tap.on,.tap[aria-pressed=\"true\"],.chip.is-active,.chip[aria-pressed=\"true\"]"
+    background = "var(--cta-bg)"
+    border_color = "var(--cta-bg)"
+    color = "var(--cta-ink)"
+  end
+  rule ".tap:disabled,.chip:disabled"
+    opacity = ".42"
+    cursor = "default"
+    text_decoration = "none"
+  end
+  rule ".picks"
+    display = "flex"
+    flex_wrap = "wrap"
+    gap = "10px"
+    margin_top = "24px"
+  end
+  rule ".ix"
+    padding = "clamp(52px,4.5vw,88px) var(--pad) 0"
+  end
+  rule ".ix h3"
+    font_size = "clamp(24px,2.1vw,34px)"
+    letter_spacing = "-.02em"
+    margin_bottom = "24px"
+  end
+  rule ".ix ol"
+    grid_template_columns = "repeat(3,minmax(0,1fr))"
+    gap = "32px 44px"
+  end
+  rule ".ix li"
+    border_top = "5px solid #17110f"
+    padding_top = "14px"
+  end
+  rule ".ix li b"
+    position = "relative"
+    padding_right = "46px"
+    font_weight = "700"
+    font_size = "1rem"
+  end
+  rule ".ix li i"
+    position = "absolute"
+    right = "0"
+    top = "0"
+    font_family = "var(--display)"
+    color = "#ff4d1f"
+    font_size = "1.4rem"
+    line_height = "1"
+  end
+  rule ".ix li p"
+    margin = "8px 0"
+    color = "#2c1d18"
+  end
+  rule ".ix li code"
+    color = "#a32a06"
+    font_size = ".78rem"
+  end
+  rule ".pad-end"
+    height = "clamp(56px,5.5vw,96px)"
+  end
+  rule ".pop"
+    background = "#17110f"
+    color = "#fff1d6"
+    border = "2px solid #ff4d1f"
+  end
+  rule ".pop i"
+    font_family = "var(--display)"
+    color = "#ff4d1f"
+    margin_right = "8px"
+  end
+  rule ".pop code"
+    color = "#ffb39a"
+  end
+  rule ".mesh-hedge"
+    display = "none"
+  end
+  rule ".is-stalled .mesh-hedge"
+    display = "block"
+  end
+  rule ".mw"
+    transition = "stroke-width .25s ease"
+  end
+  rule ".is-stalled .wide .mw-b.mw-i"
+    stroke_width = "9"
+  end
+  rule ".is-stalled .wide .mw-b.mw-o"
+    stroke_width = "18"
+  end
+  rule ".is-stalled .wide .mw-a.mw-i"
+    stroke_width = "27"
+  end
+  rule ".is-stalled .wide .mw-a.mw-o"
+    stroke_width = "36"
+  end
+  rule ".is-stalled .wide .mw-c.mw-i"
+    stroke_width = "21"
+  end
+  rule ".is-stalled .wide .mw-c.mw-o"
+    stroke_width = "30"
+  end
+  rule ".is-stalled .narrow .mw-b.mw-i"
+    stroke_width = "4"
+  end
+  rule ".is-stalled .narrow .mw-b.mw-o"
+    stroke_width = "12"
+  end
+  rule ".is-stalled .narrow .mw-a.mw-i"
+    stroke_width = "15"
+  end
+  rule ".is-stalled .narrow .mw-a.mw-o"
+    stroke_width = "24"
+  end
+  rule ".is-stalled .mw-pb"
+    display = "none"
+  end
+  rule ".cmp-bar"
+    display = "grid"
+    gap = "12px"
+    margin_top = "24px"
+  end
+  rule ".cmp-row"
+    display = "grid"
+    grid_template_columns = "minmax(0,220px) minmax(0,1fr) auto"
+    gap = "10px 18px"
+    align_items = "center"
+  end
+  rule ".cmp-track"
+    height = "24px"
+    background = "#2a201c"
+    border_radius = "4px"
+    overflow = "hidden"
+  end
+  rule ".cmp-fill"
+    height = "100%"
+    border_radius = "4px"
+    transition = "width .2s ease"
+  end
+  rule ".cmp-fill.c-json"
+    background = "#fff1d6"
+  end
+  rule ".cmp-fill.c-raw"
+    background = "#ff4d1f"
+  end
+  rule ".cmp-fill.c-seal"
+    background = "#ffb39a"
+  end
+  rule ".cmp-fill.c-say"
+    background = "#8a7466"
+  end
+  rule ".cmp-val"
+    font_family = "var(--mono)"
+    font_size = ".86rem"
+    font_weight = "600"
+    white_space = "nowrap"
+  end
+  rule ".cmp-note"
+    margin_top = "16px"
+    font_size = ".94rem"
+    color = "#e0ceb4"
+    max_width = "74ch"
+  end
+  rule ".cmp-grid"
+    display = "grid"
+    grid_template_columns = "repeat(4,minmax(0,1fr))"
+    gap = "20px 28px"
+    margin_top = "26px"
+    padding_top = "22px"
+    border_top = "2px solid #4a3b34"
+  end
+  rule ".cmp-grid dt"
+    font_size = ".82rem"
+    text_transform = "uppercase"
+    letter_spacing = ".04em"
+    color = "#ffb39a"
+    font_weight = "700"
+  end
+  rule ".cmp-grid dd"
+    margin_top = "6px"
+  end
+  rule ".cmp-num"
+    display = "block"
+    font_family = "var(--display)"
+    font_size = "clamp(24px,2.2vw,34px)"
+    line_height = "1.1"
+    color = "#fff1d6"
+  end
+  rule ".cmp-sub"
+    display = "block"
+    margin_top = "4px"
+    font_size = ".82rem"
+    color = "#d4bfa3"
+  end
+  rule ".eh .jump a"
+    text_decoration = "none"
+    border_bottom = "2px solid currentColor"
+    padding_bottom = "2px"
+  end
+  rule ".eh .jump a:hover"
+    border_bottom_width = "3px"
+  end
+  rule ".big"
+    font_family = "var(--display)"
+    font_size = "clamp(30px,3.2vw,52px)"
+    line_height = "1.06"
+    letter_spacing = "-.03em"
+  end
+  media "(max-width: 1080px)"
+    rule ".ix ol"
+      grid_template_columns = "repeat(2,minmax(0,1fr))"
+    end
+    rule ".cmp-grid"
+      grid_template_columns = "repeat(2,minmax(0,1fr))"
+    end
+  end
+  media "(max-width: 900px)"
+    rule ".cmp-row"
+      grid_template_columns = "minmax(0,1fr)"
+    end
+  end
+  media "(max-width: 760px)"
+    rule ".ix ol"
+      grid_template_columns = "minmax(0,1fr)"
+      gap = "26px"
+    end
+    rule ".cmp-grid"
+      grid_template_columns = "minmax(0,1fr)"
+    end
+    rule ".tap,.chip"
+      min_height = "44px"
+      padding = "8px 14px"
+      font_size = ".88rem"
+    end
+  end
+end
