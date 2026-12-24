@@ -1,0 +1,920 @@
+fari 5
+
+# Forum directory signed peer filtering, monotonicity/watermark enforcement,
+# nanosecond expiry/skew rules, query validation, and 6-tier deterministic ranking.
+# Compiled via faric -target go_lib into forum/internal/faridirectory.
+
+export application forum_directory
+
+profile
+    name "forum_directory"
+    max_loop_steps 262144
+    max_alloc_bytes 67108864
+    max_call_depth 32
+end
+
+export record DirValidationOutcome
+    ok: Bool
+    code: Utf8<0, 64>
+    message: Utf8<0, 512>
+end
+
+export record WatermarkEntry
+    peer_id: Utf8<0, 256>
+    revision: UInt64
+end
+
+export record UpsertInput
+    has_high_water: Bool
+    high_water: UInt64
+    has_prev_digest: Bool
+    prev_digest: Utf8<0, 128>
+    new_digest: Utf8<0, 128>
+    peer_id: Utf8<0, 256>
+    revision: UInt64
+    issued_sec: Int64
+    issued_nsec: Int64
+    expires_sec: Int64
+    expires_nsec: Int64
+    now_sec: Int64
+    now_nsec: Int64
+    max_skew_ns: Int64
+end
+
+export record UpsertDecision
+    accepted: Bool
+    code: Utf8<0, 64>
+    delete_active: Bool
+    advance_hw: Bool
+    message: Utf8<0, 512>
+end
+
+export record ActiveFilterEntry
+    idx: UInt64
+    peer_id: Utf8<0, 256>
+    issued_sec: Int64
+    issued_nsec: Int64
+    expires_sec: Int64
+    expires_nsec: Int64
+end
+
+export record ActiveSnapshotItem
+    idx: UInt64
+    peer_id: Utf8<0, 256>
+end
+
+export record QueryInput
+    capabilities: Seq<Utf8<0, 256>, 0, 64>
+    has_max_budget: Bool
+    max_budget: UInt64
+    cost_unit: Utf8<0, 256>
+    min_availability: Utf8<0, 64>
+    min_slots: UInt64
+    limit: Int64
+end
+
+export record SearchListingInput
+    idx: UInt64
+    peer_id: Utf8<0, 256>
+    issued_sec: Int64
+    issued_nsec: Int64
+    expires_sec: Int64
+    expires_nsec: Int64
+    capabilities: Seq<Utf8<0, 256>, 0, 64>
+    cost_units: UInt64
+    cost_unit: Utf8<0, 256>
+    availability: Utf8<0, 64>
+    available_slots: UInt64
+end
+
+export record RankedCandidateSpec
+    idx: UInt64
+    rank: Int64
+    peer_id: Utf8<0, 256>
+    availability_rank: Int64
+    cost_units: UInt64
+    cost_unit: Utf8<0, 256>
+    available_slots: UInt64
+    cap_count: UInt64
+    exact_capability_set: Bool
+    has_budget_headroom: Bool
+    budget_headroom: UInt64
+    advisory_only: Bool
+end
+
+export record SearchDecisionOutcome
+    ok: Bool
+    code: Utf8<0, 64>
+    message: Utf8<0, 512>
+    normalized_min_availability: Utf8<0, 64>
+    total_active_listings: Int64
+    expired_skipped: Int64
+    total_matched: Int64
+    candidates: Seq<RankedCandidateSpec, 0, 256>
+    advisory_only: Bool
+    authorization_granted: Bool
+    notice: Utf8<0, 256>
+end
+
+pure fn join_msg(a: Utf8<0, 512>, b: Utf8<0, 512>) -> Utf8<0, 512>
+    let r: Result<Utf8<0, 512>, Unit> = a.concat(b)
+    match r
+        Ok(s) -> s
+        Err(_) -> a
+    end
+end
+
+pure fn join3(a: Utf8<0, 512>, b: Utf8<0, 512>, c: Utf8<0, 512>) -> Utf8<0, 512>
+    join_msg(join_msg(a, b), c)
+end
+
+pure fn join5(a: Utf8<0, 512>, b: Utf8<0, 512>, c: Utf8<0, 512>, d: Utf8<0, 512>, e: Utf8<0, 512>) -> Utf8<0, 512>
+    join3(join3(a, b, c), d, e)
+end
+
+pure fn uint_to_str(v: UInt64) -> Utf8<0, 512>
+    if v == 0u64 then
+        "0"
+    else
+        let res: (UInt64, Utf8<0, 512>) = repeat max_iters 24 with state: (UInt64, Utf8<0, 512>) = (v, "")
+            if state.0 == 0u64 then
+                break state
+            end
+            let q: UInt64 = state.0 / 10u64
+            let rem: UInt64 = state.0 - q * 10u64
+            let d: Utf8<0, 512> = match rem
+                0u64 -> "0"
+                1u64 -> "1"
+                2u64 -> "2"
+                3u64 -> "3"
+                4u64 -> "4"
+                5u64 -> "5"
+                6u64 -> "6"
+                7u64 -> "7"
+                8u64 -> "8"
+                _ -> "9"
+            end
+            continue((q, join_msg(d, state.1)))
+        end
+        res.1
+    end
+end
+
+pure fn ok_dir() -> DirValidationOutcome
+    DirValidationOutcome { ok: true, code: "", message: "" }
+end
+
+pure fn err_dir(code: Utf8<0, 64>, msg: Utf8<0, 512>) -> DirValidationOutcome
+    DirValidationOutcome { ok: false, code: code, message: msg }
+end
+
+pure fn is_ascii_space_byte(b: UInt8) -> Bool
+    b == 32u8 || (b >= 9u8 && b <= 13u8)
+end
+
+pure fn is_c0_or_del_control(b: UInt8) -> Bool
+    b < 32u8 || b == 127u8
+end
+
+pure fn is_unicode_space_2byte(b0: UInt8, b1: UInt8) -> Bool
+    b0 == 194u8 && (b1 == 133u8 || b1 == 160u8)
+end
+
+pure fn is_unicode_space_3byte(b0: UInt8, b1: UInt8, b2: UInt8) -> Bool
+    if b0 == 225u8 && b1 == 154u8 && b2 == 128u8 then
+        true
+    else
+        if b0 == 226u8 then
+            if b1 == 128u8 then
+                (b2 >= 128u8 && b2 <= 138u8) || b2 == 168u8 || b2 == 169u8 || b2 == 175u8
+            else
+                b1 == 129u8 && b2 == 159u8
+            end
+        else
+            b0 == 227u8 && b1 == 128u8 && b2 == 128u8
+        end
+    end
+end
+
+pure fn has_leading_whitespace(s: Utf8<0, 512>) -> Bool
+    let n: UInt64 = s.byte_len()
+    if n == 0u64 then
+        false
+    else
+        let b0: UInt8 = s.byte_at(0u64).unwrap_or(0u8)
+        if is_ascii_space_byte(b0) then
+            true
+        else
+            if n >= 2u64 then
+                let b1: UInt8 = s.byte_at(1u64).unwrap_or(0u8)
+                if is_unicode_space_2byte(b0, b1) then
+                    true
+                else
+                    if n >= 3u64 then
+                        let b2: UInt8 = s.byte_at(2u64).unwrap_or(0u8)
+                        is_unicode_space_3byte(b0, b1, b2)
+                    else
+                        false
+                    end
+                end
+            else
+                false
+            end
+        end
+    end
+end
+
+pure fn has_trailing_whitespace(s: Utf8<0, 512>) -> Bool
+    let n: UInt64 = s.byte_len()
+    if n == 0u64 then
+        false
+    else
+        let last1: UInt8 = s.byte_at(n - 1u64).unwrap_or(0u8)
+        if is_ascii_space_byte(last1) then
+            true
+        else
+            if n >= 2u64 then
+                let prev1: UInt8 = s.byte_at(n - 2u64).unwrap_or(0u8)
+                if is_unicode_space_2byte(prev1, last1) then
+                    true
+                else
+                    if n >= 3u64 then
+                        let prev2: UInt8 = s.byte_at(n - 3u64).unwrap_or(0u8)
+                        is_unicode_space_3byte(prev2, prev1, last1)
+                    else
+                        false
+                    end
+                end
+            else
+                false
+            end
+        end
+    end
+end
+
+pure fn contains_control_char(s: Utf8<0, 512>) -> Bool
+    let n: UInt64 = s.byte_len()
+    repeat max_iters 513 with i: UInt64 = 0u64
+        if i >= n then
+            break false
+        end
+        let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+        if is_c0_or_del_control(b) then
+            break true
+        end
+        continue(i + 1u64)
+    end
+end
+
+pure fn validate_token(field: Utf8<0, 512>, val: Utf8<0, 512>) -> (Bool, Utf8<0, 512>)
+    if val.byte_len() == 0u64 then
+        (false, join_msg(field, " must be non-empty"))
+    else
+        if has_leading_whitespace(val) || has_trailing_whitespace(val) then
+            (false, join_msg(field, " must not have leading or trailing whitespace"))
+        else
+            if contains_control_char(val) then
+                (false, join_msg(field, " must not contain control characters"))
+            else
+                (true, "")
+            end
+        end
+    end
+end
+
+pure fn cmp_str(a: Utf8<0, 512>, b: Utf8<0, 512>) -> Int8
+    let la: UInt64 = a.byte_len()
+    let lb: UInt64 = b.byte_len()
+    let lim: UInt64 = if la < lb then la else lb end
+    repeat max_iters 513 with i: UInt64 = 0u64
+        if i >= lim then
+            if la < lb then
+                break -1i8
+            end
+            if la > lb then
+                break 1i8
+            end
+            break 0i8
+        end
+        let ba: UInt8 = a.byte_at(i).unwrap_or(0u8)
+        let bb: UInt8 = b.byte_at(i).unwrap_or(0u8)
+        if ba < bb then
+            break -1i8
+        end
+        if ba > bb then
+            break 1i8
+        end
+        continue(i + 1u64)
+    end
+end
+
+pure fn avail_rank(s: Utf8<0, 64>) -> Int64
+    if str_eq(s, "available") then
+        3i64
+    else
+        if str_eq(s, "degraded") then
+            2i64
+        else
+            if str_eq(s, "busy") then
+                1i64
+            else
+                if str_eq(s, "offline") then
+                    0i64
+                else
+                    -1i64
+                end
+            end
+        end
+    end
+end
+
+# Nanosecond-precision timestamp comparison & skew addition.
+
+export pure fn ts_before(a_sec: Int64, a_nsec: Int64, b_sec: Int64, b_nsec: Int64) -> Bool
+    if a_sec != b_sec then
+        a_sec < b_sec
+    else
+        a_nsec < b_nsec
+    end
+end
+
+export pure fn ts_after(a_sec: Int64, a_nsec: Int64, b_sec: Int64, b_nsec: Int64) -> Bool
+    if a_sec != b_sec then
+        a_sec > b_sec
+    else
+        a_nsec > b_nsec
+    end
+end
+
+export pure fn ts_add_nanos(sec: Int64, nsec: Int64, delta_ns: Int64) -> (Int64, Int64)
+    let d_sec: Int64 = delta_ns / 1000000000i64
+    let d_rem: Int64 = delta_ns - d_sec * 1000000000i64
+    let sum_sec: Int64 = sec + d_sec
+    let sum_ns: Int64 = nsec + d_rem
+    if sum_ns >= 1000000000i64 then
+        (sum_sec + 1i64, sum_ns - 1000000000i64)
+    else
+        if sum_ns < 0i64 then
+            (sum_sec - 1i64, sum_ns + 1000000000i64)
+        else
+            (sum_sec, sum_ns)
+        end
+    end
+end
+
+# Option & document validation rules.
+
+export pure fn validate_max_clock_skew(skew_ns: Int64) -> DirValidationOutcome
+    if skew_ns < 0i64 then
+        err_dir("invalid_option", "max clock skew must be >= 0")
+    else
+        ok_dir()
+    end
+end
+
+export pure fn validate_watermark_entries(entries: Seq<WatermarkEntry, 0, 512>) -> DirValidationOutcome
+    let res: DirValidationOutcome = fold entries init ok_dir() max_steps 512 |acc, item|
+        if !acc.ok then
+            fold_break(acc)
+        else
+            let tv: (Bool, Utf8<0, 512>) = validate_token("watermark peer_id", item.peer_id)
+            if !tv.0 then
+                fold_break(err_dir("invalid_watermark", tv.1))
+            else
+                if item.revision == 0u64 then
+                    fold_break(err_dir("invalid_watermark", join3("watermark revision for \"", item.peer_id, "\" must be >= 1")))
+                else
+                    fold_continue(ok_dir())
+                end
+            end
+        end
+    end
+    res
+end
+
+export pure fn validate_directory_schema(schema: Utf8<0, 128>) -> DirValidationOutcome
+    if !str_eq(schema, "forum.directory/v1") then
+        err_dir("invalid_schema", join3("got \"", schema, "\", want \"forum.directory/v1\""))
+    else
+        ok_dir()
+    end
+end
+
+export pure fn validate_watermarks_doc(schema: Utf8<0, 128>, entries: Seq<WatermarkEntry, 0, 512>) -> DirValidationOutcome
+    if !str_eq(schema, "forum.watermarks/v1") then
+        err_dir("invalid_schema", join3("got \"", schema, "\", want \"forum.watermarks/v1\""))
+    else
+        validate_watermark_entries(entries)
+    end
+end
+
+# Monotonic revision, clock-skew, and expiry decision state machine for Directory.Upsert.
+# Enforces monotonicity strictly before expiry so rollbacks/replays cannot hide behind expiry,
+# and advances high-water + deletes older active entry when an authenticated newer revision is expired.
+
+export pure fn evaluate_upsert_decision(inp: UpsertInput) -> UpsertDecision
+    if inp.has_high_water && inp.revision < inp.high_water then
+        UpsertDecision {
+            accepted: false,
+            code: "rollback",
+            delete_active: false,
+            advance_hw: false,
+            message: join5("peer \"", inp.peer_id, "\" rev ", uint_to_str(inp.revision), join_msg(" < high-water rev ", uint_to_str(inp.high_water)))
+        }
+    else
+        if inp.has_high_water && inp.revision == inp.high_water then
+            if inp.has_prev_digest && !str_eq(inp.prev_digest, "") && !str_eq(inp.prev_digest, inp.new_digest) then
+                UpsertDecision {
+                    accepted: false,
+                    code: "equivocation",
+                    delete_active: false,
+                    advance_hw: false,
+                    message: join5("peer \"", inp.peer_id, "\" rev ", uint_to_str(inp.revision), " has conflicting digest")
+                }
+            else
+                UpsertDecision {
+                    accepted: false,
+                    code: "replay_revision",
+                    delete_active: false,
+                    advance_hw: false,
+                    message: join5("peer \"", inp.peer_id, "\" rev ", uint_to_str(inp.revision), " already accepted")
+                }
+            end
+        else
+            let skew_limit: (Int64, Int64) = ts_add_nanos(inp.now_sec, inp.now_nsec, inp.max_skew_ns)
+            if ts_after(inp.issued_sec, inp.issued_nsec, skew_limit.0, skew_limit.1) then
+                UpsertDecision {
+                    accepted: false,
+                    code: "not_yet_valid",
+                    delete_active: false,
+                    advance_hw: false,
+                    message: join5("peer \"", inp.peer_id, "\" rev ", uint_to_str(inp.revision), " issued_at is after evaluation time")
+                }
+            else
+                if !ts_before(inp.now_sec, inp.now_nsec, inp.expires_sec, inp.expires_nsec) then
+                    UpsertDecision {
+                        accepted: false,
+                        code: "expired",
+                        delete_active: true,
+                        advance_hw: true,
+                        message: join5("peer \"", inp.peer_id, "\" rev ", uint_to_str(inp.revision), " expired")
+                    }
+                else
+                    UpsertDecision {
+                        accepted: true,
+                        code: "",
+                        delete_active: false,
+                        advance_hw: true,
+                        message: ""
+                    }
+                end
+            end
+        end
+    end
+end
+
+# Active snapshot time filtering & peer_id sorting.
+
+export pure fn is_listing_time_active(issued_sec: Int64, issued_nsec: Int64, expires_sec: Int64, expires_nsec: Int64, now_sec: Int64, now_nsec: Int64, max_skew_ns: Int64) -> Bool
+    let skew_limit: (Int64, Int64) = ts_add_nanos(now_sec, now_nsec, max_skew_ns)
+    ts_before(now_sec, now_nsec, expires_sec, expires_nsec) && !ts_after(issued_sec, issued_nsec, skew_limit.0, skew_limit.1)
+end
+
+pure fn cmp_snapshot_item(a: ActiveSnapshotItem, b: ActiveSnapshotItem) -> Int8
+    cmp_str(a.peer_id, b.peer_id)
+end
+
+pure fn append_snapshot_item(xs: Seq<ActiveSnapshotItem, 0, 256>, it: ActiveSnapshotItem) -> Seq<ActiveSnapshotItem, 0, 256>
+    let r: Result<Seq<ActiveSnapshotItem, 0, 256>, Unit> = xs.append(it)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+export pure fn filter_and_sort_active_indices(entries: Seq<ActiveFilterEntry, 0, 256>, now_sec: Int64, now_nsec: Int64, max_skew_ns: Int64) -> Seq<UInt64, 0, 256>
+    let filtered: Seq<ActiveSnapshotItem, 0, 256> = fold entries init [; cap 256] max_steps 256 |acc, e|
+        if is_listing_time_active(e.issued_sec, e.issued_nsec, e.expires_sec, e.expires_nsec, now_sec, now_nsec, max_skew_ns) then
+            fold_continue(append_snapshot_item(acc, ActiveSnapshotItem { idx: e.idx, peer_id: e.peer_id }))
+        else
+            fold_continue(acc)
+        end
+    end
+    let sorted: Seq<ActiveSnapshotItem, 0, 256> = filtered.sort(cmp_snapshot_item)
+    fold sorted init [; cap 256] max_steps 256 |acc, item|
+        let r: Result<Seq<UInt64, 0, 256>, Unit> = acc.append(item.idx)
+        match r
+            Ok(v) -> fold_continue(v)
+            Err(_) -> fold_continue(acc)
+        end
+    end
+end
+
+# Query validation & exact capability matching.
+
+export pure fn default_min_availability(min_avail: Utf8<0, 64>) -> Utf8<0, 64>
+    if str_eq(min_avail, "") then "busy" else min_avail end
+end
+
+export pure fn validate_query_spec(q: QueryInput) -> DirValidationOutcome
+    if q.limit < 0i64 then
+        err_dir("invalid_query", "limit must be >= 0")
+    else
+        if !str_eq(q.min_availability, "") && avail_rank(q.min_availability) < 0i64 then
+            err_dir("invalid_query", join3("invalid min_availability \"", q.min_availability, "\""))
+        else
+            let vcu: (Bool, Utf8<0, 512>) = if !str_eq(q.cost_unit, "") then
+                validate_token("cost_unit", q.cost_unit)
+            else
+                (true, "")
+            end
+            if !vcu.0 then
+                err_dir("invalid_query", vcu.1)
+            else
+                let seen0: Set<Utf8<0, 256>, 64> = set_new<Utf8<0, 256>, 64>()
+                let cres: (DirValidationOutcome, Set<Utf8<0, 256>, 64>, UInt64) = fold q.capabilities init (ok_dir(), seen0, 0u64) max_steps 64 |acc, cap_name|
+                    if !acc.0.ok then
+                        fold_break(acc)
+                    else
+                        let label: Utf8<0, 512> = join3("capabilities[", uint_to_str(acc.2), "]")
+                        let tv: (Bool, Utf8<0, 512>) = validate_token(label, cap_name)
+                        if !tv.0 then
+                            fold_break((err_dir("invalid_query", tv.1), acc.1, acc.2))
+                        else
+                            if acc.1.has(cap_name) then
+                                fold_break((err_dir("invalid_query", join3("duplicate requested capability \"", cap_name, "\"")), acc.1, acc.2))
+                            else
+                                let ar: Result<Set<Utf8<0, 256>, 64>, Unit> = acc.1.add(cap_name)
+                                let ns: Set<Utf8<0, 256>, 64> = match ar
+                                    Ok(s) -> s
+                                    Err(_) -> acc.1
+                                end
+                                fold_continue((ok_dir(), ns, acc.2 + 1u64))
+                            end
+                        end
+                    end
+                end
+                cres.0
+            end
+        end
+    end
+end
+
+pure fn seq_contains_str(xs: Seq<Utf8<0, 256>, 0, 64>, target: Utf8<0, 256>) -> Bool
+    fold xs init false max_steps 64 |found, item|
+        if found then
+            fold_break(true)
+        else
+            if str_eq(item, target) then
+                fold_break(true)
+            else
+                fold_continue(false)
+            end
+        end
+    end
+end
+
+export pure fn has_all_exact_capabilities(advertised: Seq<Utf8<0, 256>, 0, 64>, required: Seq<Utf8<0, 256>, 0, 64>) -> Bool
+    if required.len() == 0u64 then
+        true
+    else
+        fold required init true max_steps 64 |ok, req|
+            if !ok then
+                fold_break(false)
+            else
+                if !seq_contains_str(advertised, req) then
+                    fold_break(false)
+                else
+                    fold_continue(true)
+                end
+            end
+        end
+    end
+end
+
+# Deterministic 6-tier candidate comparator (revision intentionally excluded).
+# Order:
+#  1. Availability rank descending (available > degraded > busy > offline)
+#  2. CostUnits ascending
+#  3. CostUnit lexicographical ascending
+#  4. AvailableSlots descending
+#  5. len(Capabilities) ascending
+#  6. PeerID lexicographical ascending
+
+export pure fn compare_candidates(a: RankedCandidateSpec, b: RankedCandidateSpec) -> Int8
+    if b.availability_rank < a.availability_rank then
+        -1i8
+    else
+        if b.availability_rank > a.availability_rank then
+            1i8
+        else
+            if a.cost_units < b.cost_units then
+                -1i8
+            else
+                if a.cost_units > b.cost_units then
+                    1i8
+                else
+                    let cu_cmp: Int8 = cmp_str(a.cost_unit, b.cost_unit)
+                    if cu_cmp != 0i8 then
+                        cu_cmp
+                    else
+                        if b.available_slots < a.available_slots then
+                            -1i8
+                        else
+                            if b.available_slots > a.available_slots then
+                                1i8
+                            else
+                                if a.cap_count < b.cap_count then
+                                    -1i8
+                                else
+                                    if a.cap_count > b.cap_count then
+                                        1i8
+                                    else
+                                        cmp_str(a.peer_id, b.peer_id)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+pure fn append_ranked(xs: Seq<RankedCandidateSpec, 0, 256>, c: RankedCandidateSpec) -> Seq<RankedCandidateSpec, 0, 256>
+    let r: Result<Seq<RankedCandidateSpec, 0, 256>, Unit> = xs.append(c)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+pure fn err_search(code: Utf8<0, 64>, msg: Utf8<0, 512>) -> SearchDecisionOutcome
+    SearchDecisionOutcome {
+        ok: false,
+        code: code,
+        message: msg,
+        normalized_min_availability: "",
+        total_active_listings: 0i64,
+        expired_skipped: 0i64,
+        total_matched: 0i64,
+        candidates: [; cap 256],
+        advisory_only: true,
+        authorization_granted: false,
+        notice: "Discovery results are advisory candidates only; forum never authorizes work, grants leases, or approves execution."
+    }
+end
+
+# End-to-end Directory.Search filtering, headroom computation, sorting, limit slicing, and ranking.
+
+export pure fn filter_and_rank_directory(q: QueryInput, entries: Seq<SearchListingInput, 0, 256>, now_sec: Int64, now_nsec: Int64, max_skew_ns: Int64) -> SearchDecisionOutcome
+    let qv: DirValidationOutcome = validate_query_spec(q)
+    if !qv.ok then
+        err_search(qv.code, qv.message)
+    else
+        let min_avail: Utf8<0, 64> = default_min_availability(q.min_availability)
+        let min_rank: Int64 = avail_rank(min_avail)
+        let skew_limit: (Int64, Int64) = ts_add_nanos(now_sec, now_nsec, max_skew_ns)
+
+        let scan: (Int64, Int64, Seq<RankedCandidateSpec, 0, 256>) = fold entries init (0i64, 0i64, [; cap 256]) max_steps 256 |acc, e|
+            if !ts_before(now_sec, now_nsec, e.expires_sec, e.expires_nsec) then
+                fold_continue((acc.0, acc.1 + 1i64, acc.2))
+            else
+                if ts_after(e.issued_sec, e.issued_nsec, skew_limit.0, skew_limit.1) then
+                    fold_continue(acc)
+                else
+                    let next_active: Int64 = acc.0 + 1i64
+                    let ar: Int64 = avail_rank(e.availability)
+                    let caps_ok: Bool = has_all_exact_capabilities(e.capabilities, q.capabilities)
+                    let unit_ok: Bool = str_eq(q.cost_unit, "") || str_eq(e.cost_unit, q.cost_unit)
+                    let budget_ok: Bool = !q.has_max_budget || e.cost_units <= q.max_budget
+                    let avail_ok: Bool = ar >= min_rank
+                    let slots_ok: Bool = e.available_slots >= q.min_slots
+                    if caps_ok && unit_ok && budget_ok && avail_ok && slots_ok then
+                        let headroom: UInt64 = if q.has_max_budget then q.max_budget - e.cost_units else 0u64 end
+                        let exact_set: Bool = (q.capabilities.len() > 0u64) && (e.capabilities.len() == q.capabilities.len())
+                        let cand: RankedCandidateSpec = RankedCandidateSpec {
+                            idx: e.idx,
+                            rank: 0i64,
+                            peer_id: e.peer_id,
+                            availability_rank: ar,
+                            cost_units: e.cost_units,
+                            cost_unit: e.cost_unit,
+                            available_slots: e.available_slots,
+                            cap_count: e.capabilities.len(),
+                            exact_capability_set: exact_set,
+                            has_budget_headroom: q.has_max_budget,
+                            budget_headroom: headroom,
+                            advisory_only: true
+                        }
+                        fold_continue((next_active, acc.1, append_ranked(acc.2, cand)))
+                    else
+                        fold_continue((next_active, acc.1, acc.2))
+                    end
+                end
+            end
+        end
+
+        let sorted: Seq<RankedCandidateSpec, 0, 256> = scan.2.sort(compare_candidates)
+        let total_matched: Int64 = (sorted.len() as Int64)
+        let final_cands: Seq<RankedCandidateSpec, 0, 256> = fold sorted init [; cap 256] max_steps 256 |acc, c, idx|
+            let pos: Int64 = (idx as Int64)
+            if q.limit > 0i64 && pos >= q.limit then
+                fold_break(acc)
+            else
+                let numbered: RankedCandidateSpec = RankedCandidateSpec { ..c, rank: pos + 1i64 }
+                fold_continue(append_ranked(acc, numbered))
+            end
+        end
+
+        SearchDecisionOutcome {
+            ok: true,
+            code: "",
+            message: "",
+            normalized_min_availability: min_avail,
+            total_active_listings: scan.0,
+            expired_skipped: scan.1,
+            total_matched: total_matched,
+            candidates: final_cands,
+            advisory_only: true,
+            authorization_granted: false,
+            notice: "Discovery results are advisory candidates only; forum never authorizes work, grants leases, or approves execution."
+        }
+    end
+end
+
+# Scenario and property helpers exercised by faric test.
+
+export pure fn upsert_code_for_case(has_hw: Bool, hw_rev: Int64, new_rev: Int64, diff_digest: Bool, issued_sec: Int64, expires_sec: Int64, now_sec: Int64, skew_sec: Int64) -> Utf8<0, 64>
+    let res: UpsertDecision = evaluate_upsert_decision(UpsertInput {
+        has_high_water: has_hw,
+        high_water: if hw_rev < 0i64 then 0u64 else (hw_rev as UInt64) end,
+        has_prev_digest: true,
+        prev_digest: "aaa111",
+        new_digest: if diff_digest then "bbb222" else "aaa111" end,
+        peer_id: "peer-a",
+        revision: if new_rev < 0i64 then 0u64 else (new_rev as UInt64) end,
+        issued_sec: issued_sec,
+        issued_nsec: 0i64,
+        expires_sec: expires_sec,
+        expires_nsec: 0i64,
+        now_sec: now_sec,
+        now_nsec: 0i64,
+        max_skew_ns: skew_sec * 1000000000i64
+    })
+    if res.accepted then "accepted" else res.code end
+end
+
+export pure fn upsert_case_matches(has_hw: Bool, hw_rev: Int64, new_rev: Int64, diff_digest: Bool, issued_sec: Int64, expires_sec: Int64, now_sec: Int64, skew_sec: Int64, expected: Utf8<0, 64>) -> Bool
+    str_eq(upsert_code_for_case(has_hw, hw_rev, new_rev, diff_digest, issued_sec, expires_sec, now_sec, skew_sec), expected)
+end
+
+export pure fn first_upsert_accepted(new_rev: Int64) -> Bool
+    upsert_case_matches(false, 0i64, new_rev, false, 900i64, 2000i64, 1000i64, 0i64, "accepted")
+end
+
+export pure fn expired_supersedes_sets_flags(hw_rev: Int64, new_rev: Int64) -> Bool
+    let d: UpsertDecision = evaluate_upsert_decision(UpsertInput {
+        has_high_water: true,
+        high_water: if hw_rev < 0i64 then 0u64 else (hw_rev as UInt64) end,
+        has_prev_digest: true,
+        prev_digest: "aaa",
+        new_digest: "bbb",
+        peer_id: "peer-p",
+        revision: if new_rev < 0i64 then 0u64 else (new_rev as UInt64) end,
+        issued_sec: 1000i64,
+        issued_nsec: 0i64,
+        expires_sec: 1500i64,
+        expires_nsec: 0i64,
+        now_sec: 2000i64,
+        now_nsec: 0i64,
+        max_skew_ns: 0i64
+    })
+    !d.accepted && d.delete_active && d.advance_hw && str_eq(d.code, "expired")
+end
+
+export pure fn monotonic_rollback_property(hw: Int64, delta: Int64) -> Bool
+    let new_rev: Int64 = hw - delta - 1i64
+    if new_rev < 1i64 || hw < 2i64 then
+        true
+    else
+        let d: UpsertDecision = evaluate_upsert_decision(UpsertInput {
+            has_high_water: true,
+            high_water: (hw as UInt64),
+            has_prev_digest: true,
+            prev_digest: "d1",
+            new_digest: "d2",
+            peer_id: "peer-a",
+            revision: (new_rev as UInt64),
+            issued_sec: 1000i64,
+            issued_nsec: 0i64,
+            expires_sec: 500i64,
+            expires_nsec: 0i64,
+            now_sec: 2000i64,
+            now_nsec: 0i64,
+            max_skew_ns: 0i64
+        })
+        !d.accepted && !d.advance_hw && str_eq(d.code, "rollback")
+    end
+end
+
+pure fn append_cap(xs: Seq<Utf8<0, 256>, 0, 64>, s: Utf8<0, 256>) -> Seq<Utf8<0, 256>, 0, 64>
+    let r: Result<Seq<Utf8<0, 256>, 0, 64>, Unit> = xs.append(s)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+pure fn append_search_in(xs: Seq<SearchListingInput, 0, 256>, e: SearchListingInput) -> Seq<SearchListingInput, 0, 256>
+    let r: Result<Seq<SearchListingInput, 0, 256>, Unit> = xs.append(e)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+export pure fn sample_ranking_top_peer() -> Bool
+    let req_caps: Seq<Utf8<0, 256>, 0, 64> = append_cap([; cap 64], "code.review")
+    let caps1: Seq<Utf8<0, 256>, 0, 64> = append_cap(req_caps, "go.test")
+    let busy_peer: SearchListingInput = SearchListingInput {
+        idx: 0u64,
+        peer_id: "peer-echo",
+        issued_sec: 900i64,
+        issued_nsec: 0i64,
+        expires_sec: 3000i64,
+        expires_nsec: 0i64,
+        capabilities: caps1,
+        cost_units: 15u64,
+        cost_unit: "credits",
+        availability: "busy",
+        available_slots: 1u64
+    }
+    let avail_spec_b: SearchListingInput = SearchListingInput {
+        idx: 1u64,
+        peer_id: "peer-charlie",
+        issued_sec: 900i64,
+        issued_nsec: 0i64,
+        expires_sec: 3000i64,
+        expires_nsec: 0i64,
+        capabilities: req_caps,
+        cost_units: 40u64,
+        cost_unit: "credits",
+        availability: "available",
+        available_slots: 4u64
+    }
+    let avail_spec_a: SearchListingInput = SearchListingInput {
+        idx: 2u64,
+        peer_id: "peer-bravo",
+        issued_sec: 900i64,
+        issued_nsec: 0i64,
+        expires_sec: 3000i64,
+        expires_nsec: 0i64,
+        capabilities: req_caps,
+        cost_units: 40u64,
+        cost_unit: "credits",
+        availability: "available",
+        available_slots: 4u64
+    }
+    let avail_cheap: SearchListingInput = SearchListingInput {
+        idx: 3u64,
+        peer_id: "peer-delta",
+        issued_sec: 900i64,
+        issued_nsec: 0i64,
+        expires_sec: 3000i64,
+        expires_nsec: 0i64,
+        capabilities: caps1,
+        cost_units: 25u64,
+        cost_unit: "credits",
+        availability: "available",
+        available_slots: 2u64
+    }
+    let entries0: Seq<SearchListingInput, 0, 256> = append_search_in(append_search_in([; cap 256], busy_peer), avail_spec_b)
+    let entries: Seq<SearchListingInput, 0, 256> = append_search_in(append_search_in(entries0, avail_spec_a), avail_cheap)
+    let q: QueryInput = QueryInput {
+        capabilities: req_caps,
+        has_max_budget: true,
+        max_budget: 50u64,
+        cost_unit: "credits",
+        min_availability: "",
+        min_slots: 1u64,
+        limit: 3i64
+    }
+    let out: SearchDecisionOutcome = filter_and_rank_directory(q, entries, 1000i64, 0i64, 0i64)
+    if !out.ok || !out.advisory_only || out.authorization_granted then
+        false
+    else
+        if out.total_active_listings != 4i64 || out.total_matched != 4i64 || out.candidates.len() != 3u64 then
+            false
+        else
+            let first: Option<RankedCandidateSpec> = out.candidates.get(0u64)
+            let second: Option<RankedCandidateSpec> = out.candidates.get(1u64)
+            let third: Option<RankedCandidateSpec> = out.candidates.get(2u64)
+            match (first, second, third)
+                (Some(c1), Some(c2), Some(c3)) -> str_eq(c1.peer_id, "peer-delta") && (c1.budget_headroom == 25u64) && str_eq(c2.peer_id, "peer-bravo") && (c2.exact_capability_set) && str_eq(c3.peer_id, "peer-charlie")
+                _ -> false
+            end
+        end
+    end
+end

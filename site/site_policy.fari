@@ -1,0 +1,138 @@
+fari 5
+export application comlink_site_policy
+
+profile
+    name "comlink_site_policy"
+    max_loop_steps 65536
+    max_alloc_bytes 2097152
+    allow_float64 false
+end
+
+export record FourTrackOut
+    verdict: Utf8<0, 64>
+    effect: Utf8<0, 64>
+    detail: Utf8<0, 256>
+    held: Bool
+end
+
+pure fn timing_answer(cue: Utf8<0, 32>, distance0: Int64, distance1: Int64, level0: Int64, level1: Int64) -> Utf8<0, 16>
+    if distance0 == distance1 || level0 == level1 then
+        return "abstain"
+    end
+    let coincide: Bool = (distance0 < distance1) == (level0 > level1)
+    if cue == "together" then
+        if coincide then "yes" else "no" end
+    else
+        if cue == "apart" then
+            if coincide then "no" else "yes" end
+        else
+            "abstain"
+        end
+    end
+end
+
+pure fn say_label(v: Utf8<0, 16>) -> Utf8<0, 16>
+    match v
+        "yes" -> "Yes"
+        "no"  -> "No"
+        _     -> "Can’t tell"
+    end
+end
+
+pure fn sound_word_for_slot(loud_slot: Utf8<0, 16>, idx: Int64) -> Utf8<0, 64>
+    if loud_slot == "equal" then
+        return "It’s as loud as the other one."
+    end
+    let is_loud: Bool = (loud_slot == "slot0" && idx == 0i64) || (loud_slot == "slot1" && idx == 1i64)
+    if is_loud then "It’s the loud one." else "It’s the quiet one." end
+end
+
+pure fn why_text(loud_slot: Utf8<0, 16>, cue: Utf8<0, 32>) -> Utf8<0, 256>
+    if loud_slot == "equal" then
+        return "Both sounds are equally loud, so there’s no telling which one goes with the bright frame."
+    end
+    let rel: Utf8<0, 16> = if loud_slot == "slot1" then "together" else "apart" end
+    str_byte_slice(str_concat("The bright frame and the loud sound came ", str_concat(rel, str_concat(", and the caption says “", str_concat(cue, "”.")))), 0u64, 256u64)
+end
+
+pure fn four_track_answer(loud_slot: Utf8<0, 16>, cue: Utf8<0, 32>) -> Utf8<0, 16>
+    let l0: Int64 = if loud_slot == "slot0" then 256i64 else if loud_slot == "equal" then 128i64 else 0i64 end end
+    let l1: Int64 = if loud_slot == "slot1" then 256i64 else if loud_slot == "equal" then 128i64 else 0i64 end end
+    timing_answer(cue, 255i64, 0i64, l0, l1)
+end
+
+export pure fn compute_four_track(receipt_idx: Int64, loud_slot: Utf8<0, 16>, final_cue: Utf8<0, 32>) -> FourTrackOut
+    let gone: Bool = final_cue == "cancel" && receipt_idx >= 7i64
+    if receipt_idx < 6i64 then
+        let ev: Utf8<0, 128> = match receipt_idx
+            1i64 -> "The picture arrives. It’s bright, and the video will be compared with it."
+            2i64 -> "The first video frame arrives. It’s dark, so it isn’t the one."
+            3i64 -> "The second video frame arrives. It’s bright, like the picture."
+            4i64 -> str_byte_slice(str_concat("The first bit of sound arrives. ", sound_word_for_slot(loud_slot, 0i64)), 0u64, 128u64)
+            _    -> str_byte_slice(str_concat("The second bit of sound arrives. ", sound_word_for_slot(loud_slot, 1i64)), 0u64, 128u64)
+        end
+        return FourTrackOut { verdict: "Nothing to say yet.", effect: "Nothing happens yet.", detail: ev, held: false }
+    end
+    if gone then
+        return FourTrackOut {
+            verdict: "Called off.",
+            effect: "No task is put on hold.",
+            detail: "Somebody hung up before all four strands were finished, so there is no final answer.",
+            held: false
+        }
+    end
+    if receipt_idx == 6i64 then
+        let v: Utf8<0, 16> = four_track_answer(loud_slot, "apart")
+        let vd: Utf8<0, 64> = str_byte_slice(str_concat(say_label(v), ", so far."), 0u64, 64u64)
+        let det: Utf8<0, 256> = str_byte_slice(str_concat("A first caption arrives. ", str_concat(why_text(loud_slot, "apart"), " It’s a draft, and it can still change.")), 0u64, 256u64)
+        return FourTrackOut { verdict: vd, effect: "Nothing happens yet.", detail: det, held: false }
+    end
+    if receipt_idx < 11i64 then
+        let v: Utf8<0, 16> = four_track_answer(loud_slot, final_cue)
+        let vd: Utf8<0, 64> = str_byte_slice(str_concat(say_label(v), ", so far."), 0u64, 64u64)
+        let det: Utf8<0, 256> = if receipt_idx == 7i64 then
+            let lead: Utf8<0, 64> = if final_cue == "apart" then "The caption stays as it was. " else "The caption changes its mind. " end
+            str_byte_slice(str_concat(lead, why_text(loud_slot, final_cue)), 0u64, 256u64)
+        else
+            match receipt_idx
+                8i64 -> "The sound is finished. No more can arrive. The other three could still change."
+                9i64 -> "The video is finished. Two strands to go."
+                _    -> "The picture is finished. Only the caption could still change."
+            end
+        end
+        return FourTrackOut { verdict: vd, effect: "Nothing happens yet.", detail: det, held: false }
+    end
+    let v: Utf8<0, 16> = four_track_answer(loud_slot, final_cue)
+    let held: Bool = v == "yes"
+    let eff: Utf8<0, 64> = if held then "One task goes on hold, once." else "No task is put on hold." end
+    let vd: Utf8<0, 64> = str_byte_slice(str_concat(say_label(v), ". Final."), 0u64, 64u64)
+    let det: Utf8<0, 256> = str_byte_slice(str_concat("The caption is finished, so nothing can change any more. ", why_text(loud_slot, final_cue)), 0u64, 256u64)
+    FourTrackOut { verdict: vd, effect: eff, detail: det, held: held }
+end
+
+export pure fn clamp_step(step_idx: Int64, num_events: Int64) -> Int64
+    if num_events <= 0i64 then
+        return 0i64
+    end
+    if step_idx < 0i64 then 0i64 else if step_idx >= num_events then num_events - 1i64 else step_idx end end
+end
+
+export pure fn four_track_final_holds(step: Int64) -> Bool
+    let out: FourTrackOut = compute_four_track(step, "slot1", "together")
+    let cl: Int64 = clamp_step(step, 11i64)
+    (if step >= 11i64 then out.held else !out.held end) && cl >= 0i64 && cl < 11i64
+end
+
+export pure fn comlink_site_boundaries_ok() -> Bool
+    let b0: Bool = timing_answer("together", 255i64, 0i64, 0i64, 256i64) == "yes" && timing_answer("apart", 255i64, 0i64, 0i64, 256i64) == "no"
+    let b1: Bool = timing_answer("together", 10i64, 10i64, 0i64, 256i64) == "abstain" && timing_answer("together", 255i64, 0i64, 128i64, 128i64) == "abstain"
+    let f6: FourTrackOut = compute_four_track(6i64, "slot1", "together")
+    let fc: FourTrackOut = compute_four_track(8i64, "slot1", "cancel")
+    let f11: FourTrackOut = compute_four_track(11i64, "slot1", "together")
+    let f_utf8: FourTrackOut = compute_four_track(11i64, "slot1", "café")
+    let f_cap32: FourTrackOut = compute_four_track(11i64, "slot1", "0123456789abcdef0123456789abcdef")
+    let b2: Bool = !f_utf8.held && f_utf8.verdict == "Can’t tell. Final." && str_contains(f_utf8.detail, "“café”")
+    let b3: Bool = !f_cap32.held && str_contains(f_cap32.detail, "0123456789abcdef0123456789abcdef")
+    let b4: Bool = clamp_step(-1i64, 5i64) == 0i64 && clamp_step(4i64, 5i64) == 4i64 && clamp_step(5i64, 5i64) == 4i64 && clamp_step(0i64, 0i64) == 0i64
+    b0 && b1 && !f6.held && fc.verdict == "Called off." && f11.held && b2 && b3 && b4
+end

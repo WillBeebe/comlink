@@ -58,10 +58,13 @@ func privateDir(dir string) error {
 }
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: comlink <version|setup|doctor|mcp|connect|policy-show|policy|revoke>")
+		return errors.New("usage: comlink <version|setup|doctor|mcp|connect|forum|policy-show|policy|revoke>")
 	}
 	if args[0] == "connect" {
 		return runConnect(args[1:])
+	}
+	if args[0] == "forum" {
+		return runForum(args[1:])
 	}
 	if args[0] == "version" {
 		return emit(clientversion.Current(version))

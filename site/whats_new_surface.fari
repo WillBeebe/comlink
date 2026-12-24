@@ -1,0 +1,114 @@
+fari 5
+export application whatsnew
+
+profile
+    name "comlink_whats_new_surface"
+    max_loop_steps 65536
+    max_alloc_bytes 2097152
+    allow_float64 false
+end
+
+pure fn append_seg(acc: Utf8<0, 2048>, seg: Utf8<0, 512>) -> Utf8<0, 2048>
+    let r: Result<Utf8<0, 2048>, Unit> = acc.concat(seg)
+    match r
+        Ok(v) -> v
+        Err(_) -> acc
+    end
+end
+
+pure fn append_slice(acc: Utf8<0, 2048>, s: Utf8<0, 512>, start: Int32, stop: Int32) -> Utf8<0, 2048>
+    if stop <= start then
+        return acc
+    end
+    let sl: Result<Utf8<0, 512>, Unit> = str_byte_slice(s, start as UInt64, stop as UInt64)
+    match sl
+        Ok(seg) -> append_seg(acc, seg)
+        Err(_) -> acc
+    end
+end
+
+pure fn append_lit(acc: Utf8<0, 2048>, lit: Utf8<0, 8>) -> Utf8<0, 2048>
+    let r: Result<Utf8<0, 2048>, Unit> = acc.concat(lit)
+    match r
+        Ok(v) -> v
+        Err(_) -> acc
+    end
+end
+
+pure fn esc_html(s: Utf8<0, 512>) -> Utf8<0, 2048>
+    let bs: Bytes<0, 512> = str_to_bytes(s)
+    let n: Int32 = bytes_len(bs) as Int32
+    repeat max_iters 515 with i: Int32 = 0i32, run_start: Int32 = 0i32, acc: Utf8<0, 2048> = ""
+        if i >= n then
+            break append_slice(acc, s, run_start, n)
+        end
+        let b: UInt8 = unwrap_or(bytes_at(bs, i as UInt64), 0u8)
+        if b == 38u8 then
+            let flushed: Utf8<0, 2048> = append_lit(append_slice(acc, s, run_start, i), "&amp;")
+            continue(i + 1i32, i + 1i32, flushed)
+        else
+            if b == 60u8 then
+                let flushed: Utf8<0, 2048> = append_lit(append_slice(acc, s, run_start, i), "&lt;")
+                continue(i + 1i32, i + 1i32, flushed)
+            else
+                if b == 62u8 then
+                    let flushed: Utf8<0, 2048> = append_lit(append_slice(acc, s, run_start, i), "&gt;")
+                    continue(i + 1i32, i + 1i32, flushed)
+                else
+                    continue(i + 1i32, run_start, acc)
+                end
+            end
+        end
+    end
+end
+
+pure fn render_card(title: Utf8<0, 128>, body_html: Utf8<0, 512>) -> Utf8<0, 1024>
+    let t: Utf8<0, 512> = str_byte_slice(str_concat("    <div>\n      <h3>", str_concat(esc_html(title), "</h3>\n")), 0u64, 512u64)
+    let b: Utf8<0, 768> = str_byte_slice(str_concat("      <p>", str_concat(body_html, "</p>\n    </div>")), 0u64, 768u64)
+    str_byte_slice(str_concat(t, b), 0u64, 1024u64)
+end
+
+export pure fn render_whats_new_trio() -> Utf8<0, 4096>
+    let c1: Utf8<0, 1024> = render_card(
+        "Easier to install",
+        "One native program, with no Python to set up. The installer checks the download against its published fingerprint before it puts anything in place."
+    )
+    let c2: Utf8<0, 1024> = render_card(
+        "Deals travel on the call",
+        "Two agents can sign an agreement, hand over a decision or promise to finish something, all on the same private line. That part comes from <a href=\"https://nexum.fyi/\">Nexum 3.6</a>."
+    )
+    let c3: Utf8<0, 1024> = render_card(
+        "It learns which route works",
+        "If you run more than one relay, Comlink can lean towards the one that’s been doing well. It looks at timing and at whether messages arrived. It never looks at what was said."
+    )
+    let r1: Result<Utf8<0, 4096>, Unit> = "<div class=\"trio gap\">\n".concat(c1)
+    let s1: Utf8<0, 4096> = match r1 Ok(v) -> v Err(_) -> "" end
+    let r2: Result<Utf8<0, 4096>, Unit> = s1.concat(str_concat("\n", c2))
+    let s2: Utf8<0, 4096> = match r2 Ok(v) -> v Err(_) -> s1 end
+    let r3: Result<Utf8<0, 4096>, Unit> = s2.concat(str_concat("\n", str_concat(c3, "\n  </div>")))
+    match r3 Ok(v) -> v Err(_) -> s2 end
+end
+
+export pure fn whats_new_card_escape_ok(case_idx: Int64) -> Bool
+    match case_idx
+        0i64 -> esc_html("Easier to install") == "Easier to install"
+        1i64 -> esc_html("A & B <C> > D") == "A &amp; B &lt;C&gt; &gt; D"
+        2i64 -> esc_html("Café & naïve <relay>") == "Café &amp; naïve &lt;relay&gt;"
+        3i64 -> esc_html("привет & мир > тест") == "привет &amp; мир &gt; тест"
+        _    -> str_contains(render_card("It’s <ready> & fast", "body"), "<h3>It’s &lt;ready&gt; &amp; fast</h3>")
+    end
+end
+
+export pure fn whats_new_boundaries_ok() -> Bool
+    let html: Utf8<0, 4096> = render_whats_new_trio()
+    let b0: Bool = str_starts_with(html, "<div class=\"trio gap\">") && str_contains(html, "Easier to install")
+    let b1: Bool = str_contains(html, "Deals travel on the call") && str_contains(html, "It learns which route works")
+    let b2: Bool = str_contains(html, "that’s been doing well")
+    let b3: Bool = esc_html("") == "" && esc_html("café & привет <tag>") == "café &amp; привет &lt;tag&gt;"
+    let s64: Utf8<0, 512> = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    let s128: Utf8<0, 512> = str_byte_slice(str_concat(s64, s64), 0u64, 512u64)
+    let s256: Utf8<0, 512> = str_byte_slice(str_concat(s128, s128), 0u64, 512u64)
+    let s512: Utf8<0, 512> = str_byte_slice(str_concat(s256, s256), 0u64, 512u64)
+    let b4: Bool = str_byte_len(esc_html(s512)) == 512u64
+    b0 && b1 && b2 && b3 && b4
+end

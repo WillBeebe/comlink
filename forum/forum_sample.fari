@@ -1,0 +1,337 @@
+fari 5
+
+# Forum sample trust configuration and signed service directory blueprint rules.
+# Defines deterministic issuer metadata, peer listing specs, relative validity offsets,
+# metadata attributes, and dataset integrity invariants.
+# Compiled via faric -target go_lib into forum/internal/farisample.
+
+export application forum_sample
+
+profile
+    name "forum_sample"
+    max_loop_steps 65536
+    max_alloc_bytes 16777216
+    max_call_depth 32
+end
+
+export record SampleIssuerSpec
+    issuer_id: Utf8<0, 128>
+    key_label: Utf8<0, 128>
+    description: Utf8<0, 256>
+    has_allowed_peers: Bool
+    allowed_peers: Seq<Utf8<0, 128>, 0, 16>
+end
+
+export record SampleMetadataPair
+    key: Utf8<0, 64>
+    value: Utf8<0, 128>
+end
+
+export record SampleListingSpec
+    schema: Utf8<0, 64>
+    peer_id: Utf8<0, 128>
+    issuer_id: Utf8<0, 128>
+    key_label: Utf8<0, 128>
+    revision: UInt64
+    issued_sec: Int64
+    issued_nsec: Int64
+    expires_sec: Int64
+    expires_nsec: Int64
+    display_name: Utf8<0, 256>
+    endpoint: Utf8<0, 256>
+    capabilities: Seq<Utf8<0, 128>, 0, 16>
+    cost_units: UInt64
+    cost_unit: Utf8<0, 64>
+    availability: Utf8<0, 32>
+    available_slots: UInt64
+    metadata: Seq<SampleMetadataPair, 0, 16>
+end
+
+export record SampleDatasetSpec
+    trust_schema: Utf8<0, 64>
+    directory_schema: Utf8<0, 64>
+    ref_sec: Int64
+    ref_nsec: Int64
+    issuers: Seq<SampleIssuerSpec, 0, 8>
+    listings: Seq<SampleListingSpec, 0, 16>
+end
+
+pure fn append_s128(xs: Seq<Utf8<0, 128>, 0, 16>, v: Utf8<0, 128>) -> Seq<Utf8<0, 128>, 0, 16>
+    let r: Result<Seq<Utf8<0, 128>, 0, 16>, Unit> = xs.append(v)
+    match r
+        Ok(s) -> s
+        Err(_) -> xs
+    end
+end
+
+pure fn append_meta(xs: Seq<SampleMetadataPair, 0, 16>, k: Utf8<0, 64>, v: Utf8<0, 128>) -> Seq<SampleMetadataPair, 0, 16>
+    let r: Result<Seq<SampleMetadataPair, 0, 16>, Unit> = xs.append(SampleMetadataPair { key: k, value: v })
+    match r
+        Ok(s) -> s
+        Err(_) -> xs
+    end
+end
+
+pure fn append_iss(xs: Seq<SampleIssuerSpec, 0, 8>, iss: SampleIssuerSpec) -> Seq<SampleIssuerSpec, 0, 8>
+    let r: Result<Seq<SampleIssuerSpec, 0, 8>, Unit> = xs.append(iss)
+    match r
+        Ok(s) -> s
+        Err(_) -> xs
+    end
+end
+
+pure fn append_listing(xs: Seq<SampleListingSpec, 0, 16>, l: SampleListingSpec) -> Seq<SampleListingSpec, 0, 16>
+    let r: Result<Seq<SampleListingSpec, 0, 16>, Unit> = xs.append(l)
+    match r
+        Ok(s) -> s
+        Err(_) -> xs
+    end
+end
+
+pure fn caps_review_go() -> Seq<Utf8<0, 128>, 0, 16>
+    append_s128(append_s128([; cap 16], "code.review"), "go.test")
+end
+
+pure fn caps_review_only() -> Seq<Utf8<0, 128>, 0, 16>
+    append_s128([; cap 16], "code.review")
+end
+
+pure fn caps_review_sec() -> Seq<Utf8<0, 128>, 0, 16>
+    append_s128(append_s128([; cap 16], "code.review"), "sec.audit")
+end
+
+pure fn caps_full_suite() -> Seq<Utf8<0, 128>, 0, 16>
+    append_s128(caps_review_go(), "sec.audit")
+end
+
+pure fn local_tier_meta(tier: Utf8<0, 128>) -> Seq<SampleMetadataPair, 0, 16>
+    append_meta(append_meta([; cap 16], "region", "local"), "tier", tier)
+end
+
+pure fn sample_issuers() -> Seq<SampleIssuerSpec, 0, 8>
+    let alpha: SampleIssuerSpec = SampleIssuerSpec {
+        issuer_id: "issuer-ops-alpha",
+        key_label: "forum-sample-issuer-ops-alpha",
+        description: "Sample operator key A (ephemeral example key)",
+        has_allowed_peers: false,
+        allowed_peers: [; cap 16]
+    }
+    let beta_peers: Seq<Utf8<0, 128>, 0, 16> = append_s128(append_s128([; cap 16], "peer-delta"), "peer-echo")
+    let beta: SampleIssuerSpec = SampleIssuerSpec {
+        issuer_id: "issuer-ops-beta",
+        key_label: "forum-sample-issuer-ops-beta",
+        description: "Sample operator key B scoped to specialist peers",
+        has_allowed_peers: true,
+        allowed_peers: beta_peers
+    }
+    append_iss(append_iss([; cap 8], alpha), beta)
+end
+
+pure fn build_sample_listings(ref_sec: Int64, ref_nsec: Int64) -> Seq<SampleListingSpec, 0, 16>
+    let l0: SampleListingSpec = SampleListingSpec {
+        schema: "forum.listing/v1",
+        peer_id: "peer-alpha",
+        issuer_id: "issuer-ops-alpha",
+        key_label: "forum-sample-issuer-ops-alpha",
+        revision: 1u64,
+        issued_sec: ref_sec - 7200i64,
+        issued_nsec: ref_nsec,
+        expires_sec: ref_sec + 43200i64,
+        expires_nsec: ref_nsec,
+        display_name: "Alpha Go Reviewer (v1)",
+        endpoint: "local://peer-alpha",
+        capabilities: caps_review_go(),
+        cost_units: 60u64,
+        cost_unit: "credits",
+        availability: "busy",
+        available_slots: 1u64,
+        metadata: local_tier_meta("standard")
+    }
+    let l1: SampleListingSpec = SampleListingSpec {
+        schema: "forum.listing/v1",
+        peer_id: "peer-alpha",
+        issuer_id: "issuer-ops-alpha",
+        key_label: "forum-sample-issuer-ops-alpha",
+        revision: 2u64,
+        issued_sec: ref_sec - 600i64,
+        issued_nsec: ref_nsec,
+        expires_sec: ref_sec + 86400i64,
+        expires_nsec: ref_nsec,
+        display_name: "Alpha Go Reviewer",
+        endpoint: "local://peer-alpha",
+        capabilities: caps_review_go(),
+        cost_units: 40u64,
+        cost_unit: "credits",
+        availability: "available",
+        available_slots: 4u64,
+        metadata: local_tier_meta("standard")
+    }
+    let l2: SampleListingSpec = SampleListingSpec {
+        schema: "forum.listing/v1",
+        peer_id: "peer-bravo",
+        issuer_id: "issuer-ops-alpha",
+        key_label: "forum-sample-issuer-ops-alpha",
+        revision: 1u64,
+        issued_sec: ref_sec - 900i64,
+        issued_nsec: ref_nsec,
+        expires_sec: ref_sec + 86400i64,
+        expires_nsec: ref_nsec,
+        display_name: "Bravo Focused Reviewer",
+        endpoint: "local://peer-bravo",
+        capabilities: caps_review_only(),
+        cost_units: 40u64,
+        cost_unit: "credits",
+        availability: "available",
+        available_slots: 4u64,
+        metadata: local_tier_meta("specialist")
+    }
+    let l3: SampleListingSpec = SampleListingSpec {
+        schema: "forum.listing/v1",
+        peer_id: "peer-charlie",
+        issuer_id: "issuer-ops-alpha",
+        key_label: "forum-sample-issuer-ops-alpha",
+        revision: 5u64,
+        issued_sec: ref_sec - 300i64,
+        issued_nsec: ref_nsec,
+        expires_sec: ref_sec + 86400i64,
+        expires_nsec: ref_nsec,
+        display_name: "Charlie Focused Reviewer",
+        endpoint: "local://peer-charlie",
+        capabilities: caps_review_only(),
+        cost_units: 40u64,
+        cost_unit: "credits",
+        availability: "available",
+        available_slots: 4u64,
+        metadata: local_tier_meta("specialist")
+    }
+    let l4: SampleListingSpec = SampleListingSpec {
+        schema: "forum.listing/v1",
+        peer_id: "peer-delta",
+        issuer_id: "issuer-ops-beta",
+        key_label: "forum-sample-issuer-ops-beta",
+        revision: 3u64,
+        issued_sec: ref_sec - 1200i64,
+        issued_nsec: ref_nsec,
+        expires_sec: ref_sec + 86400i64,
+        expires_nsec: ref_nsec,
+        display_name: "Delta Budget Reviewer",
+        endpoint: "local://peer-delta",
+        capabilities: caps_full_suite(),
+        cost_units: 25u64,
+        cost_unit: "credits",
+        availability: "available",
+        available_slots: 2u64,
+        metadata: local_tier_meta("economy")
+    }
+    let l5: SampleListingSpec = SampleListingSpec {
+        schema: "forum.listing/v1",
+        peer_id: "peer-echo",
+        issuer_id: "issuer-ops-beta",
+        key_label: "forum-sample-issuer-ops-beta",
+        revision: 1u64,
+        issued_sec: ref_sec - 1800i64,
+        issued_nsec: ref_nsec,
+        expires_sec: ref_sec + 86400i64,
+        expires_nsec: ref_nsec,
+        display_name: "Echo Busy Auditor",
+        endpoint: "local://peer-echo",
+        capabilities: caps_review_sec(),
+        cost_units: 15u64,
+        cost_unit: "credits",
+        availability: "busy",
+        available_slots: 1u64,
+        metadata: local_tier_meta("overflow")
+    }
+    let xs1: Seq<SampleListingSpec, 0, 16> = append_listing(append_listing([; cap 16], l0), l1)
+    let xs2: Seq<SampleListingSpec, 0, 16> = append_listing(append_listing(xs1, l2), l3)
+    append_listing(append_listing(xs2, l4), l5)
+end
+
+export pure fn build_sample_dataset_spec(ref_sec: Int64, ref_nsec: Int64) -> SampleDatasetSpec
+    SampleDatasetSpec {
+        trust_schema: "forum.trust/v1",
+        directory_schema: "forum.directory/v1",
+        ref_sec: ref_sec,
+        ref_nsec: ref_nsec,
+        issuers: sample_issuers(),
+        listings: build_sample_listings(ref_sec, ref_nsec)
+    }
+end
+
+# Verification and invariant helpers exercised by faric test.
+
+pure fn str_in_seq(xs: Seq<Utf8<0, 128>, 0, 16>, target: Utf8<0, 128>) -> Bool
+    fold xs init false max_steps 16 |found, item|
+        if found then
+            fold_break(true)
+        else
+            if str_eq(item, target) then
+                fold_break(true)
+            else
+                fold_continue(false)
+            end
+        end
+    end
+end
+
+pure fn listing_matches_issuer_scope(issuers: Seq<SampleIssuerSpec, 0, 8>, l: SampleListingSpec) -> Bool
+    fold issuers init false max_steps 8 |ok, iss|
+        if ok then
+            fold_break(true)
+        else
+            if str_eq(iss.issuer_id, l.issuer_id) && str_eq(iss.key_label, l.key_label) then
+                if !iss.has_allowed_peers then
+                    fold_break(true)
+                else
+                    fold_break(str_in_seq(iss.allowed_peers, l.peer_id))
+                end
+            else
+                fold_continue(false)
+            end
+        end
+    end
+end
+
+export pure fn verify_sample_dataset_invariants(ref_sec: Int64) -> Bool
+    let ds: SampleDatasetSpec = build_sample_dataset_spec(ref_sec, 0i64)
+    if !str_eq(ds.trust_schema, "forum.trust/v1") || !str_eq(ds.directory_schema, "forum.directory/v1") then
+        false
+    else
+        if ds.issuers.len() != 2u64 || ds.listings.len() != 6u64 then
+            false
+        else
+            fold ds.listings init true max_steps 16 |all_ok, l|
+                if !all_ok then
+                    fold_break(false)
+                else
+                    let time_ok: Bool = (l.issued_sec <= ref_sec) && (l.expires_sec > ref_sec) && (l.expires_sec > l.issued_sec)
+                    let scope_ok: Bool = listing_matches_issuer_scope(ds.issuers, l)
+                    let slots_ok: Bool = (!str_eq(l.availability, "available") || l.available_slots >= 1u64) && (!str_eq(l.availability, "offline") || l.available_slots == 0u64)
+                    if !(time_ok && scope_ok && slots_ok && l.revision >= 1u64 && l.capabilities.len() >= 1u64) then
+                        fold_break(false)
+                    else
+                        fold_continue(true)
+                    end
+                end
+            end
+        end
+    end
+end
+
+export pure fn sample_listing_count(ref_sec: Int64) -> Int64
+    (build_sample_dataset_spec(ref_sec, 0i64).listings.len() as Int64)
+end
+
+export pure fn sample_issuer_count(ref_sec: Int64) -> Int64
+    (build_sample_dataset_spec(ref_sec, 0i64).issuers.len() as Int64)
+end
+
+export pure fn sample_peer_alpha_upgrades(ref_sec: Int64) -> Bool
+    let ds: SampleDatasetSpec = build_sample_dataset_spec(ref_sec, 0i64)
+    let p0: Option<SampleListingSpec> = ds.listings.get(0u64)
+    let p1: Option<SampleListingSpec> = ds.listings.get(1u64)
+    match (p0, p1)
+        (Some(v1), Some(v2)) -> str_eq(v1.peer_id, "peer-alpha") && str_eq(v2.peer_id, "peer-alpha") && (v2.revision > v1.revision) && (v2.cost_units < v1.cost_units)
+        _ -> false
+    end
+end

@@ -3,13 +3,14 @@ module github.com/WillBeebe/comlink
 go 1.26.0
 
 require (
-	github.com/WillBeebe/nexum/v3 v3.7.0
+	github.com/WillBeebe/nexum/v3 v3.10.0
 	github.com/modelcontextprotocol/go-sdk v1.4.1
 	golang.org/x/sys v0.47.0
 	modernc.org/sqlite v1.58.0
 )
 
 require (
+	github.com/WillBeebe/mater v0.3.0 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/google/jsonschema-go v0.4.2 // indirect
 	github.com/google/uuid v1.6.0 // indirect

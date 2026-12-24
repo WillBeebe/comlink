@@ -18,11 +18,13 @@ import (
 
 	"github.com/WillBeebe/comlink/site/internal/callpillars"
 	"github.com/WillBeebe/comlink/site/internal/policy"
+	"github.com/WillBeebe/comlink/site/internal/whatsnew"
 )
 
 const (
-	briefPlaceholder   = "{{AGENT_BRIEF}}"
-	pillarsPlaceholder = "{{CALL_PILLARS}}"
+	briefPlaceholder    = "{{AGENT_BRIEF}}"
+	pillarsPlaceholder  = "{{CALL_PILLARS}}"
+	whatsNewPlaceholder = "{{WHATS_NEW}}"
 )
 
 var fontAssets = []string{
@@ -281,12 +283,20 @@ func execute(opt options, stdout io.Writer) error {
 	if count := strings.Count(tmpl, pillarsPlaceholder); count != 1 {
 		return fmt.Errorf("expected exactly 1 %s placeholder in index.html, found %d", pillarsPlaceholder, count)
 	}
+	if count := strings.Count(tmpl, whatsNewPlaceholder); count != 1 {
+		return fmt.Errorf("expected exactly 1 %s placeholder in index.html, found %d", whatsNewPlaceholder, count)
+	}
 	pillarsHTML, err := renderCallPillarsHTML()
 	if err != nil {
 		return fmt.Errorf("render call pillars: %w", err)
 	}
+	whatsNewHTML, err := whatsnew.TryRenderWhatsNewTrio()
+	if err != nil {
+		return fmt.Errorf("render whats new: %w", err)
+	}
 	renderedIndex := strings.Replace(tmpl, briefPlaceholder, html.EscapeString(briefText), 1)
 	renderedIndex = strings.Replace(renderedIndex, pillarsPlaceholder, pillarsHTML, 1)
+	renderedIndex = strings.Replace(renderedIndex, whatsNewPlaceholder, whatsNewHTML, 1)
 
 	if err := validateIndexHTML(renderedIndex); err != nil {
 		return err

@@ -1,0 +1,533 @@
+fari 5
+
+# Forum operator trust configuration validation and peer permission policy rules.
+# Compiled via faric -target go_lib into forum/internal/faritrust.
+
+export application forum_trust
+
+profile
+    name "forum_trust"
+    max_loop_steps 65536
+    max_alloc_bytes 16777216
+    max_call_depth 32
+end
+
+export choice PeerPermissionMode
+    Unrestricted
+    DenyAll
+    Allowlist
+end
+
+export record TrustedIssuerInput
+    issuer_id: Utf8<0, 512>
+    key_valid: Bool
+    key_error: Utf8<0, 512>
+    has_allowed_peers: Bool
+    allowed_peers: Seq<Utf8<0, 512>, 0, 256>
+    description: Utf8<0, 512>
+end
+
+export record TrustConfigInput
+    schema: Utf8<0, 128>
+    issuers: Seq<TrustedIssuerInput, 0, 128>
+end
+
+export record TrustValidationOutcome
+    ok: Bool
+    code: Utf8<0, 64>
+    message: Utf8<0, 512>
+end
+
+export record IssuerAuthorizationOutcome
+    authorized: Bool
+    code: Utf8<0, 64>
+    issuer_index: Int64
+    permission_mode: Utf8<0, 32>
+    message: Utf8<0, 512>
+end
+
+pure fn join_msg(a: Utf8<0, 512>, b: Utf8<0, 512>) -> Utf8<0, 512>
+    let r: Result<Utf8<0, 512>, Unit> = a.concat(b)
+    match r
+        Ok(s) -> s
+        Err(_) -> a
+    end
+end
+
+pure fn join3(a: Utf8<0, 512>, b: Utf8<0, 512>, c: Utf8<0, 512>) -> Utf8<0, 512>
+    join_msg(join_msg(a, b), c)
+end
+
+pure fn join5(a: Utf8<0, 512>, b: Utf8<0, 512>, c: Utf8<0, 512>, d: Utf8<0, 512>, e: Utf8<0, 512>) -> Utf8<0, 512>
+    join3(join3(a, b, c), d, e)
+end
+
+pure fn uint_to_str(v: UInt64) -> Utf8<0, 512>
+    if v == 0u64 then
+        "0"
+    else
+        let res: (UInt64, Utf8<0, 512>) = repeat max_iters 24 with state: (UInt64, Utf8<0, 512>) = (v, "")
+            if state.0 == 0u64 then
+                break state
+            end
+            let q: UInt64 = state.0 / 10u64
+            let rem: UInt64 = state.0 - q * 10u64
+            let d: Utf8<0, 512> = match rem
+                0u64 -> "0"
+                1u64 -> "1"
+                2u64 -> "2"
+                3u64 -> "3"
+                4u64 -> "4"
+                5u64 -> "5"
+                6u64 -> "6"
+                7u64 -> "7"
+                8u64 -> "8"
+                _ -> "9"
+            end
+            continue((q, join_msg(d, state.1)))
+        end
+        res.1
+    end
+end
+
+pure fn is_ascii_space_byte(b: UInt8) -> Bool
+    b == 32u8 || (b >= 9u8 && b <= 13u8)
+end
+
+pure fn is_c0_or_del_control(b: UInt8) -> Bool
+    b < 32u8 || b == 127u8
+end
+
+pure fn is_unicode_space_2byte(b0: UInt8, b1: UInt8) -> Bool
+    b0 == 194u8 && (b1 == 133u8 || b1 == 160u8)
+end
+
+pure fn is_unicode_space_3byte(b0: UInt8, b1: UInt8, b2: UInt8) -> Bool
+    if b0 == 225u8 && b1 == 154u8 && b2 == 128u8 then
+        true
+    else
+        if b0 == 226u8 then
+            if b1 == 128u8 then
+                (b2 >= 128u8 && b2 <= 138u8) || b2 == 168u8 || b2 == 169u8 || b2 == 175u8
+            else
+                b1 == 129u8 && b2 == 159u8
+            end
+        else
+            b0 == 227u8 && b1 == 128u8 && b2 == 128u8
+        end
+    end
+end
+
+pure fn has_leading_whitespace(s: Utf8<0, 512>) -> Bool
+    let n: UInt64 = s.byte_len()
+    if n == 0u64 then
+        false
+    else
+        let b0: UInt8 = s.byte_at(0u64).unwrap_or(0u8)
+        if is_ascii_space_byte(b0) then
+            true
+        else
+            if n >= 2u64 then
+                let b1: UInt8 = s.byte_at(1u64).unwrap_or(0u8)
+                if is_unicode_space_2byte(b0, b1) then
+                    true
+                else
+                    if n >= 3u64 then
+                        let b2: UInt8 = s.byte_at(2u64).unwrap_or(0u8)
+                        is_unicode_space_3byte(b0, b1, b2)
+                    else
+                        false
+                    end
+                end
+            else
+                false
+            end
+        end
+    end
+end
+
+pure fn has_trailing_whitespace(s: Utf8<0, 512>) -> Bool
+    let n: UInt64 = s.byte_len()
+    if n == 0u64 then
+        false
+    else
+        let last1: UInt8 = s.byte_at(n - 1u64).unwrap_or(0u8)
+        if is_ascii_space_byte(last1) then
+            true
+        else
+            if n >= 2u64 then
+                let prev1: UInt8 = s.byte_at(n - 2u64).unwrap_or(0u8)
+                if is_unicode_space_2byte(prev1, last1) then
+                    true
+                else
+                    if n >= 3u64 then
+                        let prev2: UInt8 = s.byte_at(n - 3u64).unwrap_or(0u8)
+                        is_unicode_space_3byte(prev2, prev1, last1)
+                    else
+                        false
+                    end
+                end
+            else
+                false
+            end
+        end
+    end
+end
+
+pure fn contains_control_char(s: Utf8<0, 512>) -> Bool
+    let n: UInt64 = s.byte_len()
+    repeat max_iters 513 with i: UInt64 = 0u64
+        if i >= n then
+            break false
+        end
+        let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+        if is_c0_or_del_control(b) then
+            break true
+        end
+        continue(i + 1u64)
+    end
+end
+
+pure fn validate_token(field: Utf8<0, 512>, val: Utf8<0, 512>) -> (Bool, Utf8<0, 512>)
+    if val.byte_len() == 0u64 then
+        (false, join_msg(field, " must be non-empty"))
+    else
+        if has_leading_whitespace(val) || has_trailing_whitespace(val) then
+            (false, join_msg(field, " must not have leading or trailing whitespace"))
+        else
+            if contains_control_char(val) then
+                (false, join_msg(field, " must not contain control characters"))
+            else
+                (true, "")
+            end
+        end
+    end
+end
+
+pure fn cmp_str(a: Utf8<0, 512>, b: Utf8<0, 512>) -> Int8
+    let la: UInt64 = a.byte_len()
+    let lb: UInt64 = b.byte_len()
+    let lim: UInt64 = if la < lb then la else lb end
+    repeat max_iters 513 with i: UInt64 = 0u64
+        if i >= lim then
+            if la < lb then
+                break -1i8
+            end
+            if la > lb then
+                break 1i8
+            end
+            break 0i8
+        end
+        let ba: UInt8 = a.byte_at(i).unwrap_or(0u8)
+        let bb: UInt8 = b.byte_at(i).unwrap_or(0u8)
+        if ba < bb then
+            break -1i8
+        end
+        if ba > bb then
+            break 1i8
+        end
+        continue(i + 1u64)
+    end
+end
+
+pure fn ok_trust() -> TrustValidationOutcome
+    TrustValidationOutcome { ok: true, code: "", message: "" }
+end
+
+pure fn err_trust(code: Utf8<0, 64>, msg: Utf8<0, 512>) -> TrustValidationOutcome
+    TrustValidationOutcome { ok: false, code: code, message: msg }
+end
+
+pure fn validate_issuer_allowed_peers(issuer_idx: UInt64, issuer_id: Utf8<0, 512>, peers: Seq<Utf8<0, 512>, 0, 256>) -> TrustValidationOutcome
+    let s0: Set<Utf8<0, 512>, 256> = set_new<Utf8<0, 512>, 256>()
+    let res: (TrustValidationOutcome, Set<Utf8<0, 512>, 256>, UInt64) = fold peers init (ok_trust(), s0, 0u64) max_steps 256 |acc, peer_id|
+        if !acc.0.ok then
+            fold_break(acc)
+        else
+            let field: Utf8<0, 512> = join5("issuers[", uint_to_str(issuer_idx), "].allowed_peers[", uint_to_str(acc.2), "]")
+            let tv: (Bool, Utf8<0, 512>) = validate_token(field, peer_id)
+            if !tv.0 then
+                fold_break((err_trust("invalid_trust_config", join5("issuer \"", issuer_id, "\": ", tv.1, "")), acc.1, acc.2))
+            else
+                if acc.1.has(peer_id) then
+                    fold_break((err_trust("invalid_trust_config", join5("issuer \"", issuer_id, "\": duplicate allowed_peer \"", peer_id, "\"")), acc.1, acc.2))
+                else
+                    let ar: Result<Set<Utf8<0, 512>, 256>, Unit> = acc.1.add(peer_id)
+                    let ns: Set<Utf8<0, 512>, 256> = match ar
+                        Ok(s) -> s
+                        Err(_) -> acc.1
+                    end
+                    fold_continue((ok_trust(), ns, acc.2 + 1u64))
+                end
+            end
+        end
+    end
+    res.0
+end
+
+# Permission mode semantics matching TrustConfig JSON rules:
+# - has_allowed_peers == false => Unrestricted (omitted/nil in JSON)
+# - has_allowed_peers == true && len == 0 => DenyAll ([] in JSON)
+# - has_allowed_peers == true && len > 0 => Allowlist
+
+export pure fn classify_permission_mode(has_allowed_peers: Bool, allowed_count: UInt64) -> Utf8<0, 32>
+    if !has_allowed_peers then
+        "unrestricted"
+    else
+        if allowed_count == 0u64 then
+            "deny_all"
+        else
+            "allowlist"
+        end
+    end
+end
+
+export pure fn peer_permission_kind(has_allowed_peers: Bool, allowed_count: UInt64) -> PeerPermissionMode
+    if !has_allowed_peers then
+        Unrestricted
+    else
+        if allowed_count == 0u64 then
+            DenyAll
+        else
+            Allowlist
+        end
+    end
+end
+
+export pure fn is_peer_authorized_by_issuer(has_allowed_peers: Bool, allowed_peers: Seq<Utf8<0, 512>, 0, 256>, peer_id: Utf8<0, 512>) -> Bool
+    if !has_allowed_peers then
+        true
+    else
+        if allowed_peers.len() == 0u64 then
+            false
+        else
+            let res: Bool = fold allowed_peers init false max_steps 256 |found, allowed|
+                if found then
+                    fold_break(true)
+                else
+                    if str_eq(allowed, peer_id) then
+                        fold_break(true)
+                    else
+                        fold_continue(false)
+                    end
+                end
+            end
+            res
+        end
+    end
+end
+
+export pure fn validate_trust_config(cfg: TrustConfigInput) -> TrustValidationOutcome
+    if !str_eq(cfg.schema, "forum.trust/v1") then
+        err_trust("invalid_schema", join3("got \"", cfg.schema, "\", want \"forum.trust/v1\""))
+    else
+        if cfg.issuers.len() == 0u64 then
+            err_trust("invalid_trust_config", "at least one pinned issuer is required")
+        else
+            let seen0: Set<Utf8<0, 512>, 128> = set_new<Utf8<0, 512>, 128>()
+            let res: (TrustValidationOutcome, Set<Utf8<0, 512>, 128>, UInt64) = fold cfg.issuers init (ok_trust(), seen0, 0u64) max_steps 128 |acc, iss|
+                if !acc.0.ok then
+                    fold_break(acc)
+                else
+                    let field: Utf8<0, 512> = join3("issuers[", uint_to_str(acc.2), "].issuer_id")
+                    let tv: (Bool, Utf8<0, 512>) = validate_token(field, iss.issuer_id)
+                    if !tv.0 then
+                        fold_break((err_trust("invalid_trust_config", tv.1), acc.1, acc.2))
+                    else
+                        if acc.1.has(iss.issuer_id) then
+                            fold_break((err_trust("invalid_trust_config", join3("duplicate issuer_id \"", iss.issuer_id, "\"")), acc.1, acc.2))
+                        else
+                            if !iss.key_valid then
+                                fold_break((err_trust("invalid_trust_config", join5("issuer \"", iss.issuer_id, "\": ", iss.key_error, "")), acc.1, acc.2))
+                            else
+                                let ap_res: TrustValidationOutcome = if iss.has_allowed_peers then
+                                    validate_issuer_allowed_peers(acc.2, iss.issuer_id, iss.allowed_peers)
+                                else
+                                    ok_trust()
+                                end
+                                if !ap_res.ok then
+                                    fold_break((ap_res, acc.1, acc.2))
+                                else
+                                    let add_res: Result<Set<Utf8<0, 512>, 128>, Unit> = acc.1.add(iss.issuer_id)
+                                    let nseen: Set<Utf8<0, 512>, 128> = match add_res
+                                        Ok(s) -> s
+                                        Err(_) -> acc.1
+                                    end
+                                    fold_continue((ok_trust(), nseen, acc.2 + 1u64))
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            res.0
+        end
+    end
+end
+
+export pure fn evaluate_issuer_authorization(trust_store_present: Bool, issuers: Seq<TrustedIssuerInput, 0, 128>, issuer_id: Utf8<0, 512>, peer_id: Utf8<0, 512>) -> IssuerAuthorizationOutcome
+    if !trust_store_present then
+        IssuerAuthorizationOutcome {
+            authorized: false,
+            code: "invalid_trust_config",
+            issuer_index: -1i64,
+            permission_mode: "",
+            message: "nil trust store"
+        }
+    else
+        let found: (Bool, UInt64, TrustedIssuerInput) = fold issuers init (false, 0u64, TrustedIssuerInput { issuer_id: "", key_valid: false, key_error: "", has_allowed_peers: false, allowed_peers: [; cap 256], description: "" }) max_steps 128 |acc, iss, idx|
+            if acc.0 then
+                fold_break(acc)
+            else
+                if str_eq(iss.issuer_id, issuer_id) then
+                    fold_break((true, idx, iss))
+                else
+                    fold_continue(acc)
+                end
+            end
+        end
+        if !found.0 then
+            IssuerAuthorizationOutcome {
+                authorized: false,
+                code: "unknown_issuer",
+                issuer_index: -1i64,
+                permission_mode: "",
+                message: join3("\"", issuer_id, "\" is not pinned in trust config")
+            }
+        else
+            let iss: TrustedIssuerInput = found.2
+            let mode: Utf8<0, 32> = classify_permission_mode(iss.has_allowed_peers, iss.allowed_peers.len())
+            if !is_peer_authorized_by_issuer(iss.has_allowed_peers, iss.allowed_peers, peer_id) then
+                IssuerAuthorizationOutcome {
+                    authorized: false,
+                    code: "unauthorized_issuer_for_peer",
+                    issuer_index: (found.1 as Int64),
+                    permission_mode: mode,
+                    message: join5("issuer \"", issuer_id, "\" is not allowed to sign listings for peer \"", peer_id, "\"")
+                }
+            else
+                IssuerAuthorizationOutcome {
+                    authorized: true,
+                    code: "",
+                    issuer_index: (found.1 as Int64),
+                    permission_mode: mode,
+                    message: ""
+                }
+            end
+        end
+    end
+end
+
+export pure fn sorted_issuer_ids(issuers: Seq<TrustedIssuerInput, 0, 128>) -> Seq<Utf8<0, 512>, 0, 128>
+    let raw: Seq<Utf8<0, 512>, 0, 128> = fold issuers init [; cap 128] max_steps 128 |acc, iss|
+        let r: Result<Seq<Utf8<0, 512>, 0, 128>, Unit> = acc.append(iss.issuer_id)
+        match r
+            Ok(v) -> fold_continue(v)
+            Err(_) -> fold_continue(acc)
+        end
+    end
+    raw.sort(cmp_str)
+end
+
+# Scenario and property helpers exercised by faric test.
+
+pure fn append_peer(xs: Seq<Utf8<0, 512>, 0, 256>, p: Utf8<0, 512>) -> Seq<Utf8<0, 512>, 0, 256>
+    let r: Result<Seq<Utf8<0, 512>, 0, 256>, Unit> = xs.append(p)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+pure fn append_issuer(xs: Seq<TrustedIssuerInput, 0, 128>, iss: TrustedIssuerInput) -> Seq<TrustedIssuerInput, 0, 128>
+    let r: Result<Seq<TrustedIssuerInput, 0, 128>, Unit> = xs.append(iss)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+export pure fn mode_is_deny_all_when_empty(has_allowed_peers: Bool, count: Int64) -> Bool
+    let ucount: UInt64 = if count < 0i64 then 0u64 else (count as UInt64) end
+    let m: Utf8<0, 32> = classify_permission_mode(has_allowed_peers, ucount)
+    if !has_allowed_peers then
+        str_eq(m, "unrestricted")
+    else
+        if ucount == 0u64 then
+            str_eq(m, "deny_all")
+        else
+            str_eq(m, "allowlist")
+        end
+    end
+end
+
+export pure fn sample_trust_auth_decision(issuer_id: Utf8<0, 512>, peer_id: Utf8<0, 512>) -> Utf8<0, 64>
+    let iss_open: TrustedIssuerInput = TrustedIssuerInput {
+        issuer_id: "issuer-open",
+        key_valid: true,
+        key_error: "",
+        has_allowed_peers: false,
+        allowed_peers: [; cap 256],
+        description: "unrestricted"
+    }
+    let iss_deny: TrustedIssuerInput = TrustedIssuerInput {
+        issuer_id: "issuer-deny",
+        key_valid: true,
+        key_error: "",
+        has_allowed_peers: true,
+        allowed_peers: [; cap 256],
+        description: "deny-all"
+    }
+    let scoped_list: Seq<Utf8<0, 512>, 0, 256> = append_peer(append_peer([; cap 256], "peer-delta"), "peer-echo")
+    let iss_scoped: TrustedIssuerInput = TrustedIssuerInput {
+        issuer_id: "issuer-scoped",
+        key_valid: true,
+        key_error: "",
+        has_allowed_peers: true,
+        allowed_peers: scoped_list,
+        description: "allowlist"
+    }
+    let list1: Seq<TrustedIssuerInput, 0, 128> = append_issuer([; cap 128], iss_open)
+    let list2: Seq<TrustedIssuerInput, 0, 128> = append_issuer(list1, iss_deny)
+    let list3: Seq<TrustedIssuerInput, 0, 128> = append_issuer(list2, iss_scoped)
+    let res: IssuerAuthorizationOutcome = evaluate_issuer_authorization(true, list3, issuer_id, peer_id)
+    if res.authorized then
+        "ok"
+    else
+        res.code
+    end
+end
+
+export pure fn trust_config_case_valid(schema: Utf8<0, 128>, dup_issuer: Bool, bad_key: Bool, dup_peer: Bool) -> Bool
+    let ap: Seq<Utf8<0, 512>, 0, 256> = if dup_peer then
+        append_peer(append_peer([; cap 256], "peer-a"), "peer-a")
+    else
+        append_peer([; cap 256], "peer-a")
+    end
+    let iss1: TrustedIssuerInput = TrustedIssuerInput {
+        issuer_id: "issuer-1",
+        key_valid: !bad_key,
+        key_error: if bad_key then "bad key" else "" end,
+        has_allowed_peers: true,
+        allowed_peers: ap,
+        description: "one"
+    }
+    let iss2: TrustedIssuerInput = TrustedIssuerInput {
+        issuer_id: if dup_issuer then "issuer-1" else "issuer-2" end,
+        key_valid: true,
+        key_error: "",
+        has_allowed_peers: false,
+        allowed_peers: [; cap 256],
+        description: "two"
+    }
+    let list: Seq<TrustedIssuerInput, 0, 128> = append_issuer(append_issuer([; cap 128], iss1), iss2)
+    validate_trust_config(TrustConfigInput { schema: schema, issuers: list }).ok
+end
+
+export pure fn trust_auth_matches(issuer_id: Utf8<0, 512>, peer_id: Utf8<0, 512>, expected: Utf8<0, 64>) -> Bool
+    str_eq(sample_trust_auth_decision(issuer_id, peer_id), expected)
+end
+
+export pure fn open_issuer_allows_peer(peer_id: Utf8<0, 512>) -> Bool
+    trust_auth_matches("issuer-open", peer_id, "ok")
+end

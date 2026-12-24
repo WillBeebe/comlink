@@ -1,0 +1,656 @@
+fari 5
+
+# Forum core schema, token, availability, report, and listing validation rules.
+# Compiled via faric -target go_lib into forum/internal/faritypes.
+
+export application forum_types
+
+profile
+    name "forum_types"
+    max_loop_steps 65536
+    max_alloc_bytes 16777216
+    max_call_depth 32
+end
+
+export choice AvailabilityKind
+    Available
+    Degraded
+    Busy
+    Offline
+end
+
+export choice ReportStatusKind
+    StatusOk
+    StatusAttention
+    StatusError
+end
+
+export record ValidationOutcome
+    ok: Bool
+    code: Utf8<0, 64>
+    message: Utf8<0, 512>
+end
+
+export record ReportEnvelopeSpec
+    schema: Utf8<0, 64>
+    project: Utf8<0, 64>
+    status: Utf8<0, 64>
+    summary: Utf8<0, 512>
+    valid: Bool
+    severity: Int64
+    reason: Utf8<0, 256>
+end
+
+export record ListingValidationInput
+    schema: Utf8<0, 128>
+    peer_id: Utf8<0, 512>
+    issuer_id: Utf8<0, 512>
+    revision: UInt64
+    issued_present: Bool
+    issued_sec: Int64
+    issued_nsec: Int64
+    expires_present: Bool
+    expires_sec: Int64
+    expires_nsec: Int64
+    capabilities: Seq<Utf8<0, 512>, 0, 256>
+    cost_unit: Utf8<0, 512>
+    availability: Utf8<0, 64>
+    available_slots: UInt64
+    metadata_keys: Seq<Utf8<0, 512>, 0, 256>
+end
+
+pure fn join_msg(a: Utf8<0, 512>, b: Utf8<0, 512>) -> Utf8<0, 512>
+    let res: Result<Utf8<0, 512>, Unit> = a.concat(b)
+    match res
+        Ok(s) -> s
+        Err(_) -> a
+    end
+end
+
+pure fn join3(a: Utf8<0, 512>, b: Utf8<0, 512>, c: Utf8<0, 512>) -> Utf8<0, 512>
+    join_msg(join_msg(a, b), c)
+end
+
+pure fn ok_outcome() -> ValidationOutcome
+    ValidationOutcome { ok: true, code: "", message: "" }
+end
+
+pure fn err_outcome(code: Utf8<0, 64>, msg: Utf8<0, 512>) -> ValidationOutcome
+    ValidationOutcome { ok: false, code: code, message: msg }
+end
+
+# Canonical v1 schema identifiers and advisory boundary notice.
+
+export pure fn trust_schema_v1() -> Utf8<0, 64>
+    "forum.trust/v1"
+end
+
+export pure fn listing_schema_v1() -> Utf8<0, 64>
+    "forum.listing/v1"
+end
+
+export pure fn directory_schema_v1() -> Utf8<0, 64>
+    "forum.directory/v1"
+end
+
+export pure fn watermarks_schema_v1() -> Utf8<0, 64>
+    "forum.watermarks/v1"
+end
+
+export pure fn report_schema_v1() -> Utf8<0, 64>
+    "agent-report/v1"
+end
+
+export pure fn report_project() -> Utf8<0, 64>
+    "forum"
+end
+
+export pure fn advisory_notice() -> Utf8<0, 256>
+    "Discovery results are advisory candidates only; forum never authorizes work, grants leases, or approves execution."
+end
+
+export pure fn is_valid_schema(schema: Utf8<0, 128>, expected: Utf8<0, 64>) -> Bool
+    str_eq(schema, expected)
+end
+
+# Availability enum validation and deterministic ranking weight.
+
+export pure fn is_valid_availability(s: Utf8<0, 64>) -> Bool
+    str_eq(s, "available") || str_eq(s, "degraded") || str_eq(s, "busy") || str_eq(s, "offline")
+end
+
+export pure fn availability_rank(s: Utf8<0, 64>) -> Int64
+    if str_eq(s, "available") then
+        3i64
+    else
+        if str_eq(s, "degraded") then
+            2i64
+        else
+            if str_eq(s, "busy") then
+                1i64
+            else
+                if str_eq(s, "offline") then
+                    0i64
+                else
+                    -1i64
+                end
+            end
+        end
+    end
+end
+
+export pure fn parse_availability_outcome(s: Utf8<0, 64>) -> ValidationOutcome
+    if is_valid_availability(s) then
+        ok_outcome()
+    else
+        err_outcome("invalid_availability", join3("unknown availability \"", s, "\" (want available, degraded, busy, or offline)"))
+    end
+end
+
+# Agent report status and envelope rules.
+
+export pure fn is_valid_report_status(s: Utf8<0, 64>) -> Bool
+    str_eq(s, "ok") || str_eq(s, "attention") || str_eq(s, "error")
+end
+
+export pure fn report_status_severity(s: Utf8<0, 64>) -> Int64
+    if str_eq(s, "ok") then
+        0i64
+    else
+        if str_eq(s, "attention") then
+            1i64
+        else
+            if str_eq(s, "error") then
+                2i64
+            else
+                -1i64
+            end
+        end
+    end
+end
+
+pure fn is_ascii_space_byte(b: UInt8) -> Bool
+    b == 32u8 || (b >= 9u8 && b <= 13u8)
+end
+
+pure fn is_c0_or_del_control(b: UInt8) -> Bool
+    b < 32u8 || b == 127u8
+end
+
+pure fn is_unicode_space_2byte(b0: UInt8, b1: UInt8) -> Bool
+    b0 == 194u8 && (b1 == 133u8 || b1 == 160u8)
+end
+
+pure fn is_unicode_space_3byte(b0: UInt8, b1: UInt8, b2: UInt8) -> Bool
+    if b0 == 225u8 && b1 == 154u8 && b2 == 128u8 then
+        true
+    else
+        if b0 == 226u8 then
+            if b1 == 128u8 then
+                (b2 >= 128u8 && b2 <= 138u8) || b2 == 168u8 || b2 == 169u8 || b2 == 175u8
+            else
+                b1 == 129u8 && b2 == 159u8
+            end
+        else
+            b0 == 227u8 && b1 == 128u8 && b2 == 128u8
+        end
+    end
+end
+
+pure fn has_leading_whitespace(s: Utf8<0, 512>) -> Bool
+    let n: UInt64 = s.byte_len()
+    if n == 0u64 then
+        false
+    else
+        let b0: UInt8 = s.byte_at(0u64).unwrap_or(0u8)
+        if is_ascii_space_byte(b0) then
+            true
+        else
+            if n >= 2u64 then
+                let b1: UInt8 = s.byte_at(1u64).unwrap_or(0u8)
+                if is_unicode_space_2byte(b0, b1) then
+                    true
+                else
+                    if n >= 3u64 then
+                        let b2: UInt8 = s.byte_at(2u64).unwrap_or(0u8)
+                        is_unicode_space_3byte(b0, b1, b2)
+                    else
+                        false
+                    end
+                end
+            else
+                false
+            end
+        end
+    end
+end
+
+pure fn has_trailing_whitespace(s: Utf8<0, 512>) -> Bool
+    let n: UInt64 = s.byte_len()
+    if n == 0u64 then
+        false
+    else
+        let last1: UInt8 = s.byte_at(n - 1u64).unwrap_or(0u8)
+        if is_ascii_space_byte(last1) then
+            true
+        else
+            if n >= 2u64 then
+                let prev1: UInt8 = s.byte_at(n - 2u64).unwrap_or(0u8)
+                if is_unicode_space_2byte(prev1, last1) then
+                    true
+                else
+                    if n >= 3u64 then
+                        let prev2: UInt8 = s.byte_at(n - 3u64).unwrap_or(0u8)
+                        is_unicode_space_3byte(prev2, prev1, last1)
+                    else
+                        false
+                    end
+                end
+            else
+                false
+            end
+        end
+    end
+end
+
+pure fn has_only_whitespace(s: Utf8<0, 512>) -> Bool
+    let n: UInt64 = s.byte_len()
+    repeat max_iters 513 with i: UInt64 = 0u64
+        if i >= n then
+            break true
+        end
+        let b0: UInt8 = s.byte_at(i).unwrap_or(0u8)
+        if is_ascii_space_byte(b0) then
+            continue(i + 1u64)
+        end
+        if i + 1u64 < n && is_unicode_space_2byte(b0, s.byte_at(i + 1u64).unwrap_or(0u8)) then
+            continue(i + 2u64)
+        end
+        if i + 2u64 < n && is_unicode_space_3byte(b0, s.byte_at(i + 1u64).unwrap_or(0u8), s.byte_at(i + 2u64).unwrap_or(0u8)) then
+            continue(i + 3u64)
+        end
+        break false
+    end
+end
+
+pure fn contains_control_char(s: Utf8<0, 512>) -> Bool
+    let n: UInt64 = s.byte_len()
+    repeat max_iters 513 with i: UInt64 = 0u64
+        if i >= n then
+            break false
+        end
+        let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+        if is_c0_or_del_control(b) then
+            break true
+        end
+        continue(i + 1u64)
+    end
+end
+
+export pure fn build_report_envelope(status: Utf8<0, 64>, summary: Utf8<0, 512>) -> ReportEnvelopeSpec
+    let sev: Int64 = report_status_severity(status)
+    let summary_ok: Bool = summary.byte_len() > 0u64 && !has_only_whitespace(summary)
+    if sev < 0i64 then
+        ReportEnvelopeSpec {
+            schema: report_schema_v1(),
+            project: report_project(),
+            status: status,
+            summary: summary,
+            valid: false,
+            severity: -1i64,
+            reason: "report status must be ok, attention, or error"
+        }
+    else
+        if !summary_ok then
+            ReportEnvelopeSpec {
+                schema: report_schema_v1(),
+                project: report_project(),
+                status: status,
+                summary: summary,
+                valid: false,
+                severity: sev,
+                reason: "report summary must be non-empty"
+            }
+        else
+            ReportEnvelopeSpec {
+                schema: report_schema_v1(),
+                project: report_project(),
+                status: status,
+                summary: summary,
+                valid: true,
+                severity: sev,
+                reason: ""
+            }
+        end
+    end
+end
+
+export pure fn validate_report_envelope(schema: Utf8<0, 64>, project: Utf8<0, 64>, status: Utf8<0, 64>, summary: Utf8<0, 512>, has_result: Bool) -> ValidationOutcome
+    if !str_eq(schema, report_schema_v1()) then
+        err_outcome("invalid_schema", "report schema must equal agent-report/v1")
+    else
+        if !str_eq(project, report_project()) then
+            err_outcome("invalid_project", "report project must equal forum")
+        else
+            if !is_valid_report_status(status) then
+                err_outcome("invalid_status", "report status must be ok, attention, or error")
+            else
+                if summary.byte_len() == 0u64 || has_only_whitespace(summary) then
+                    err_outcome("empty_summary", "report summary must be non-empty")
+                else
+                    if !has_result then
+                        err_outcome("missing_result", "report result object is required")
+                    else
+                        ok_outcome()
+                    end
+                end
+            end
+        end
+    end
+end
+
+# Strict token validator matching Go validateToken (non-empty, trimmed, no C0/DEL control chars).
+
+export pure fn validate_token(field: Utf8<0, 512>, val: Utf8<0, 512>) -> ValidationOutcome
+    if val.byte_len() == 0u64 then
+        err_outcome("invalid_token", join_msg(field, " must be non-empty"))
+    else
+        if has_leading_whitespace(val) || has_trailing_whitespace(val) then
+            err_outcome("invalid_token", join_msg(field, " must not have leading or trailing whitespace"))
+        else
+            if contains_control_char(val) then
+                err_outcome("invalid_token", join_msg(field, " must not contain control characters"))
+            else
+                ok_outcome()
+            end
+        end
+    end
+end
+
+export pure fn is_valid_token(val: Utf8<0, 512>) -> Bool
+    validate_token("token", val).ok
+end
+
+# Nanosecond-precision timestamp ordering helper.
+
+export pure fn timestamp_after(a_sec: Int64, a_nsec: Int64, b_sec: Int64, b_nsec: Int64) -> Bool
+    if a_sec != b_sec then
+        a_sec > b_sec
+    else
+        a_nsec > b_nsec
+    end
+end
+
+pure fn uint_to_str(v: UInt64) -> Utf8<0, 512>
+    if v == 0u64 then
+        "0"
+    else
+        let res: (UInt64, Utf8<0, 512>) = repeat max_iters 24 with state: (UInt64, Utf8<0, 512>) = (v, "")
+            if state.0 == 0u64 then
+                break state
+            end
+            let q: UInt64 = state.0 / 10u64
+            let rem: UInt64 = state.0 - q * 10u64
+            let d: Utf8<0, 512> = match rem
+                0u64 -> "0"
+                1u64 -> "1"
+                2u64 -> "2"
+                3u64 -> "3"
+                4u64 -> "4"
+                5u64 -> "5"
+                6u64 -> "6"
+                7u64 -> "7"
+                8u64 -> "8"
+                _ -> "9"
+            end
+            let joined: Utf8<0, 512> = join_msg(d, state.1)
+            continue((q, joined))
+        end
+        res.1
+    end
+end
+
+pure fn validate_capabilities(caps: Seq<Utf8<0, 512>, 0, 256>) -> ValidationOutcome
+    if caps.len() == 0u64 then
+        err_outcome("invalid_listing", "at least one capability is required")
+    else
+        let s0: Set<Utf8<0, 512>, 256> = set_new<Utf8<0, 512>, 256>()
+        let res: (ValidationOutcome, Set<Utf8<0, 512>, 256>, UInt64) = fold caps init (ok_outcome(), s0, 0u64) max_steps 256 |acc, cap_name|
+            if !acc.0.ok then
+                fold_break(acc)
+            else
+                let label: Utf8<0, 512> = join3("capabilities[", uint_to_str(acc.2), "]")
+                let tv: ValidationOutcome = validate_token(label, cap_name)
+                if !tv.ok then
+                    fold_break((err_outcome("invalid_listing", tv.message), acc.1, acc.2))
+                else
+                    if acc.1.has(cap_name) then
+                        fold_break((err_outcome("invalid_listing", join3("duplicate capability \"", cap_name, "\"")), acc.1, acc.2))
+                    else
+                        let add_res: Result<Set<Utf8<0, 512>, 256>, Unit> = acc.1.add(cap_name)
+                        let ns: Set<Utf8<0, 512>, 256> = match add_res
+                            Ok(s) -> s
+                            Err(_) -> acc.1
+                        end
+                        fold_continue((ok_outcome(), ns, acc.2 + 1u64))
+                    end
+                end
+            end
+        end
+        res.0
+    end
+end
+
+pure fn validate_metadata_keys(keys: Seq<Utf8<0, 512>, 0, 256>) -> ValidationOutcome
+    let res: ValidationOutcome = fold keys init ok_outcome() max_steps 256 |acc, k|
+        if !acc.ok then
+            fold_break(acc)
+        else
+            let tv: ValidationOutcome = validate_token("metadata key", k)
+            if !tv.ok then
+                fold_break(err_outcome("invalid_listing", tv.message))
+            else
+                fold_continue(ok_outcome())
+            end
+        end
+    end
+    res
+end
+
+# Full structural and semantic validation of ServiceListing.
+
+export pure fn validate_service_listing(inp: ListingValidationInput) -> ValidationOutcome
+    if !str_eq(inp.schema, listing_schema_v1()) then
+        err_outcome("invalid_schema", join3("got \"", inp.schema, "\", want \"forum.listing/v1\""))
+    else
+        let vp: ValidationOutcome = validate_token("peer_id", inp.peer_id)
+        if !vp.ok then
+            err_outcome("invalid_listing", vp.message)
+        else
+            let vi: ValidationOutcome = validate_token("issuer_id", inp.issuer_id)
+            if !vi.ok then
+                err_outcome("invalid_listing", vi.message)
+            else
+                if inp.revision == 0u64 then
+                    err_outcome("invalid_listing", "revision must be >= 1")
+                else
+                    if !inp.issued_present then
+                        err_outcome("invalid_listing", "issued_at is required")
+                    else
+                        if !inp.expires_present then
+                            err_outcome("invalid_listing", "expires_at is required")
+                        else
+                            if !timestamp_after(inp.expires_sec, inp.expires_nsec, inp.issued_sec, inp.issued_nsec) then
+                                err_outcome("invalid_listing", "expires_at must be strictly after issued_at")
+                            else
+                                let vc: ValidationOutcome = validate_capabilities(inp.capabilities)
+                                if !vc.ok then
+                                    vc
+                                else
+                                    let vcu: ValidationOutcome = validate_token("cost_unit", inp.cost_unit)
+                                    if !vcu.ok then
+                                        err_outcome("invalid_listing", vcu.message)
+                                    else
+                                        if !is_valid_availability(inp.availability) then
+                                            err_outcome("invalid_listing", join3("invalid availability \"", inp.availability, "\""))
+                                        else
+                                            if str_eq(inp.availability, "offline") && inp.available_slots > 0u64 then
+                                                err_outcome("invalid_listing", "offline listing cannot advertise available_slots > 0")
+                                            else
+                                                if str_eq(inp.availability, "available") && inp.available_slots == 0u64 then
+                                                    err_outcome("invalid_listing", "available listing must advertise available_slots >= 1")
+                                                else
+                                                    validate_metadata_keys(inp.metadata_keys)
+                                                end
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+# Machine-readable rejection code classification & skip-expired policy.
+
+export pure fn rejection_code_for_tag(tag: Utf8<0, 64>) -> Utf8<0, 64>
+    if str_eq(tag, "invalid_schema") then
+        "invalid_schema"
+    else
+        if str_eq(tag, "invalid_listing") then
+            "invalid_listing"
+        else
+            if str_eq(tag, "unknown_issuer") then
+                "unknown_issuer"
+            else
+                if str_eq(tag, "unauthorized_issuer_for_peer") then
+                    "unauthorized_issuer_for_peer"
+                else
+                    if str_eq(tag, "invalid_signature") then
+                        "invalid_signature"
+                    else
+                        if str_eq(tag, "expired") then
+                            "expired"
+                        else
+                            if str_eq(tag, "not_yet_valid") then
+                                "not_yet_valid"
+                            else
+                                if str_eq(tag, "rollback") then
+                                    "rollback"
+                                else
+                                    if str_eq(tag, "replay_revision") then
+                                        "replay_revision"
+                                    else
+                                        if str_eq(tag, "equivocation") then
+                                            "equivocation"
+                                        else
+                                            "verification_failed"
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+export pure fn is_fatal_rejection(code: Utf8<0, 64>, skip_expired: Bool) -> Bool
+    !(skip_expired && str_eq(code, "expired"))
+end
+
+# Scalar contract/scenario evaluation helpers (exercised by faric test -targets eval,go).
+
+export pure fn availability_valid_iff_nonneg(s: Utf8<0, 64>) -> Bool
+    is_valid_availability(s) == (availability_rank(s) >= 0i64)
+end
+
+pure fn append_str(xs: Seq<Utf8<0, 512>, 0, 256>, s: Utf8<0, 512>) -> Seq<Utf8<0, 512>, 0, 256>
+    let r: Result<Seq<Utf8<0, 512>, 0, 256>, Unit> = xs.append(s)
+    match r
+        Ok(v) -> v
+        Err(_) -> xs
+    end
+end
+
+export pure fn availability_ranking_monotonic() -> Bool
+    (availability_rank("available") > availability_rank("degraded")) && (availability_rank("degraded") > availability_rank("busy")) && (availability_rank("busy") > availability_rank("offline")) && (availability_rank("offline") > availability_rank("unknown"))
+end
+
+export pure fn check_report_project(p: Utf8<0, 64>) -> Bool
+    str_eq(report_project(), p)
+end
+
+export pure fn advisory_notice_is_non_authorizing() -> Bool
+    advisory_notice().starts_with("Discovery results are advisory candidates only")
+end
+
+export pure fn parse_availability_ok(s: Utf8<0, 64>) -> Bool
+    parse_availability_outcome(s).ok
+end
+
+export pure fn report_envelope_ok(schema: Utf8<0, 64>, project: Utf8<0, 64>, status: Utf8<0, 64>, summary: Utf8<0, 512>, has_result: Bool) -> Bool
+    validate_report_envelope(schema, project, status, summary, has_result).ok
+end
+
+export pure fn build_report_valid(status: Utf8<0, 64>, summary: Utf8<0, 512>) -> Bool
+    build_report_envelope(status, summary).valid
+end
+
+export pure fn listing_pair_ok(schema: Utf8<0, 128>, peer_id: Utf8<0, 512>, issuer_id: Utf8<0, 512>, rev: Int64, issued_sec: Int64, expires_sec: Int64, cap1: Utf8<0, 512>, cap2: Utf8<0, 512>, avail: Utf8<0, 64>, slots: Int64) -> Bool
+    let empty_caps: Seq<Utf8<0, 512>, 0, 256> = [; cap 256]
+    let caps1: Seq<Utf8<0, 512>, 0, 256> = if cap1.byte_len() > 0u64 then append_str(empty_caps, cap1) else empty_caps end
+    let caps: Seq<Utf8<0, 512>, 0, 256> = if cap2.byte_len() > 0u64 then append_str(caps1, cap2) else caps1 end
+    let meta: Seq<Utf8<0, 512>, 0, 256> = append_str([; cap 256], "region")
+    let out: ValidationOutcome = validate_service_listing(ListingValidationInput {
+        schema: schema,
+        peer_id: peer_id,
+        issuer_id: issuer_id,
+        revision: if rev < 0i64 then 0u64 else (rev as UInt64) end,
+        issued_present: issued_sec > 0i64,
+        issued_sec: issued_sec,
+        issued_nsec: 0i64,
+        expires_present: expires_sec > 0i64,
+        expires_sec: expires_sec,
+        expires_nsec: 0i64,
+        capabilities: caps,
+        cost_unit: "credits",
+        availability: avail,
+        available_slots: if slots < 0i64 then 0u64 else (slots as UInt64) end,
+        metadata_keys: meta
+    })
+    out.ok
+end
+
+export pure fn listing_bad_schema_code(schema: Utf8<0, 128>) -> Bool
+    let caps: Seq<Utf8<0, 512>, 0, 256> = append_str([; cap 256], "code.review")
+    let empty_meta: Seq<Utf8<0, 512>, 0, 256> = [; cap 256]
+    let out: ValidationOutcome = validate_service_listing(ListingValidationInput {
+        schema: schema,
+        peer_id: "peer-alpha",
+        issuer_id: "issuer-main",
+        revision: 1u64,
+        issued_present: true,
+        issued_sec: 1000i64,
+        issued_nsec: 0i64,
+        expires_present: true,
+        expires_sec: 2000i64,
+        expires_nsec: 0i64,
+        capabilities: caps,
+        cost_unit: "credits",
+        availability: "available",
+        available_slots: 1u64,
+        metadata_keys: empty_meta
+    })
+    str_eq(out.code, "invalid_schema")
+end
+
+export pure fn rejection_code_matches(tag: Utf8<0, 64>, expected: Utf8<0, 64>) -> Bool
+    str_eq(rejection_code_for_tag(tag), expected)
+end

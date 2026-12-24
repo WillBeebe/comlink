@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/WillBeebe/comlink/site/internal/callpillars"
 	"github.com/WillBeebe/comlink/site/internal/policy"
+	"github.com/WillBeebe/comlink/site/internal/whatsnew"
 )
 
 func TestBuildAndVerifyRealSite(t *testing.T) {
@@ -164,6 +166,7 @@ func TestFariSourceHashSyncAndCallPillarsSurface(t *testing.T) {
 	}{
 		{"policy.fari", policy.SourceSHA256},
 		{"call_pillars_surface.fari", callpillars.SourceSHA256},
+		{"whats_new_surface.fari", whatsnew.FariSourceDigest},
 	} {
 		raw, err := os.ReadFile(tc.src)
 		if err != nil {
@@ -181,6 +184,141 @@ func TestFariSourceHashSyncAndCallPillarsSurface(t *testing.T) {
 	for _, want := range []string{`class="trio gap"`, `<h3>You say who can ring</h3>`, `<h3>Only the two ends can hear</h3>`, `<h3>Hang up and it’s gone</h3>`} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("call pillars surface missing %q in %s", want, rendered)
+		}
+	}
+
+	wnHTML, err := whatsnew.TryRenderWhatsNewTrio()
+	if err != nil {
+		t.Fatalf("TryRenderWhatsNewTrio: %v", err)
+	}
+	for _, want := range []string{
+		`<div class="trio gap">`,
+		`<h3>Easier to install</h3>`,
+		`<h3>Deals travel on the call</h3>`,
+		`<a href="https://nexum.fyi/">Nexum 3.6</a>`,
+		`<h3>It learns which route works</h3>`,
+		`that’s been doing well`,
+	} {
+		if !strings.Contains(wnHTML, want) {
+			t.Errorf("whats_new surface missing %q in %s", want, wnHTML)
+		}
+	}
+	if !whatsnew.WhatsNewBoundariesOk() {
+		t.Fatal("whatsnew.WhatsNewBoundariesOk() returned false")
+	}
+	for i := int64(0); i <= 4; i++ {
+		if !whatsnew.WhatsNewCardEscapeOk(i) {
+			t.Fatalf("whatsnew.WhatsNewCardEscapeOk(%d) returned false", i)
+		}
+	}
+
+	// Verify embedded site_policy.fari SHA-256 sync in site.js and run GJS four-track parity check.
+	fariRaw, err := os.ReadFile("site_policy.fari")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fariSum := sha256.Sum256(fariRaw)
+	wantHeader := "// Source SHA256: " + hex.EncodeToString(fariSum[:])
+	siteJS, err := os.ReadFile("site.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(siteJS), "/* BEGIN faric app -experimental-app -profile js -global __comlinkSitePolicy site_policy.fari */") ||
+		!strings.Contains(string(siteJS), wantHeader) ||
+		!strings.Contains(string(siteJS), "/* END faric app */") {
+		t.Fatalf("site.js embedded site_policy.fari block out of sync (want %s)", wantHeader)
+	}
+	if gjs, err := exec.LookPath("gjs"); err == nil {
+		script := `
+globalThis.window = globalThis;
+globalThis.document = {
+  getElementById: () => null,
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  readyState: "loading",
+  addEventListener: () => {},
+};
+` + string(siteJS) + `
+const P = globalThis.__comlinkSitePolicy;
+function assert(c, m) { if (!c) throw new Error("FAIL: " + m); }
+// Compare all 11 receipts x 3 loud slots x 3 cues against HEAD reference logic.
+function headTiming(cue, d0, d1, l0, l1) {
+  if (d0 === d1 || l0 === l1) return "abstain";
+  const coincide = (d0 < d1) === (l0 > l1);
+  if (cue === "together") return coincide ? "yes" : "no";
+  if (cue === "apart") return coincide ? "no" : "yes";
+  return "abstain";
+}
+function headFourTrack(receiptIdx, loudSlot, finalCue) {
+  const QUIET = { slot1: [0, 256], slot0: [256, 0], equal: [128, 128] };
+  const say = { yes: "Yes", no: "No", abstain: "Can\u2019t tell" };
+  const answerFor = (cue) => headTiming(cue, 255, 0, QUIET[loudSlot][0], QUIET[loudSlot][1]);
+  const soundWord = (i) => {
+    const l = QUIET[loudSlot];
+    return l[0] === l[1] ? "It\u2019s as loud as the other one." : l[i] > l[1 - i] ? "It\u2019s the loud one." : "It\u2019s the quiet one.";
+  };
+  const why = (cue) => {
+    if (loudSlot === "equal") return "Both sounds are equally loud, so there\u2019s no telling which one goes with the bright frame.";
+    return "The bright frame and the loud sound came " + (loudSlot === "slot1" ? "together" : "apart") + ", and the caption says \u201c" + cue + "\u201d.";
+  };
+  const EVENTS = [
+    "The picture arrives. It\u2019s bright, and the video will be compared with it.",
+    "The first video frame arrives. It\u2019s dark, so it isn\u2019t the one.",
+    "The second video frame arrives. It\u2019s bright, like the picture.",
+    "The first bit of sound arrives. ",
+    "The second bit of sound arrives. "
+  ];
+  const gone = finalCue === "cancel" && receiptIdx >= 7;
+  let v, out = { held: false, effect: "Nothing happens yet." };
+  if (receiptIdx < 6) {
+    out.verdict = "Nothing to say yet.";
+    out.detail = EVENTS[receiptIdx - 1] + (receiptIdx === 4 ? soundWord(0) : receiptIdx === 5 ? soundWord(1) : "");
+  } else if (gone) {
+    out.verdict = "Called off.";
+    out.effect = "No task is put on hold.";
+    out.detail = "Somebody hung up before all four strands were finished, so there is no final answer.";
+  } else if (receiptIdx === 6) {
+    v = answerFor("apart");
+    out.verdict = say[v] + ", so far.";
+    out.detail = "A first caption arrives. " + why("apart") + " It\u2019s a draft, and it can still change.";
+  } else if (receiptIdx < 11) {
+    v = answerFor(finalCue);
+    out.verdict = say[v] + ", so far.";
+    out.detail = receiptIdx === 7
+      ? (finalCue === "apart" ? "The caption stays as it was. " : "The caption changes its mind. ") + why(finalCue)
+      : ["The sound is finished. No more can arrive. The other three could still change.",
+         "The video is finished. Two strands to go.",
+         "The picture is finished. Only the caption could still change."][receiptIdx - 8];
+  } else {
+    v = answerFor(finalCue);
+    out.verdict = say[v] + ". Final.";
+    out.held = v === "yes";
+    out.effect = out.held ? "One task goes on hold, once." : "No task is put on hold.";
+    out.detail = "The caption is finished, so nothing can change any more. " + why(finalCue);
+  }
+  return out;
+}
+for (let r = 1; r <= 11; r++) {
+  for (const slot of ["slot1", "slot0", "equal"]) {
+    for (const cue of ["together", "apart", "cancel"]) {
+      const got = P.compute_four_track(BigInt(r), slot, cue);
+      const want = headFourTrack(r, slot, cue);
+      assert(got.verdict === want.verdict && got.effect === want.effect && got.detail === want.detail && got.held === want.held,
+        "mismatch at r=" + r + " slot=" + slot + " cue=" + cue + ": got=" + JSON.stringify(got) + " want=" + JSON.stringify(want));
+    }
+  }
+}
+assert(P.comlink_site_boundaries_ok() === true, "boundaries");
+assert(Number(P.clamp_step(BigInt(-1), BigInt(5))) === 0, "clamp low");
+assert(Number(P.clamp_step(BigInt(5), BigInt(5))) === 4, "clamp cap+1");
+`
+		tmp := filepath.Join(t.TempDir(), "check.js")
+		if err := os.WriteFile(tmp, []byte(script), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command(gjs, tmp).CombinedOutput()
+		if err != nil {
+			t.Fatalf("gjs site.js four-track parity failed: %v\n%s", err, out)
 		}
 	}
 }
