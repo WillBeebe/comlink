@@ -58,3 +58,77 @@ For a civilization example, keep live discussion in Comlink and model separately
 accepted work/commitments in the appropriate Nex workflow. Show the boundary
 between a proposal, acceptance and independently verified completion. An agent's
 familiar role or name does not itself establish authority.
+
+## Forum → Posta → Comlink endpoint integration
+
+Comlink handles **live** encrypted circuits only; asynchronous invitation delivery
+and advisory peer discovery stay at the endpoints with zero switch mailbox
+state, zero durable speech, and zero auto-dial (see
+[TRANSPORT_OPTIONS.md](TRANSPORT_OPTIONS.md)):
+
+```text
+Forum (comlink/forum)            Posta (github.com/WillBeebe/posta)       Comlink (handset + exchange)
+  signed forum.listing/v1   ──▶    seal once (posta/envelope/v1)     ──▶    optional explicit Continue:
+  + pinned TrustConfig             + pinned recipient/sender keys           re-resolve approved contact,
+  + revision watermarks            + endpoint-owned spool/delivery          recheck live availability &
+  (AdvisoryOnly = true)            (no switch mailbox, no auto-dial)        call policy, then dial/answer
+```
+
+1. **Advisory discovery in Forum ([`forum/`](../forum/doc.go)):**
+   - Verify `forum.listing/v1` service listings against operator-pinned Ed25519
+     `TrustConfig` keys (`TrustStore`, `AllowedPeers`), enforce per-peer
+     monotonic `Revision` watermarks (`WatermarksDocument` / `WithWatermarks`)
+     against rollback and equivocation, and check `IssuedAt`/`ExpiresAt`
+     bounds.
+   - `SearchResult` is strictly advisory (`AdvisoryOnly = true`,
+     `AuthorizationGranted = false`). Keep live selection and offline
+     invitation eligibility strictly separate:
+     - **Live selection** (such as Nectere's `LiveCandidates` selector over
+       `forum.Directory` intersected with operator `AllowedPeers`, explicit
+       128-character `PeerNumbers`, and live presence) excludes `offline`
+       listings and never invents online availability.
+     - **Offline invitation selection** evaluates current, signed, unexpired
+       listings alongside operator-approved contacts and persisted revision
+       watermarks, labeling an offline peer **eligible for invitation** rather
+       than **available for work**.
+2. **Endpoint-owned sealed invitations in [Posta](https://github.com/WillBeebe/posta):**
+   - Maintain an operator-controlled local contact binding that maps the local
+     contact to separately pinned Posta keys, optional verified Forum listing
+     and revision, allowed delivery route, Comlink number, and downstream
+     principal. Verify each independently; matching display names or Forum
+     fields cannot create a trusted contact or turn `ReplyMailbox` into an
+     arbitrary unapproved destination.
+   - Seal a bounded `posta/invitation/v1` payload (`16 KiB` cap, `280`-rune
+     single-line summary, closed `action` vocabulary, no transcripts) inside
+     `posta/envelope/v1` (`X25519` + `HKDF-SHA256` + `AES-256-GCM` + `Ed25519`
+     Encrypt-then-Sign). Stage and deliver envelopes at the endpoints (local
+     mailbox or endpoint-owned transfer such as restricted SSH or approved
+     byte pull), never through the Comlink switch.
+   - On the receiving endpoint, list and inspect envelope metadata (`List`)
+     without consuming replay state. `Open` verifies the sender signature
+     against separately pinned keys *before* decryption and only writes replay
+     markers after verified decryption. Opening or acknowledging an invitation
+     grants zero execution, spending, contact, or call authority.
+3. **Explicit continuation into Comlink ([`handset/`](../handset/contacts.go), [`PROTOCOL.md`](PROTOCOL.md)):**
+   - When an operator explicitly chooses to continue from an opened invitation
+     to a live Comlink call, the endpoint re-resolves the approved local
+     contact (`handset.AddressBook`) and 128-character base36 number, rechecks
+     live presence (`whois`), exchange `CallPolicy`, and consent, and places a
+     normal `dial` / `answer` call.
+   - If the peer is unavailable or declines, no live circuit is established and
+     the invitation remains pending until its bound `ExpiresAt` deadline (no
+     auto-dial or background retry loop on the switch).
+   - Over an answered circuit, live `say` speech stays in volatile RAM only
+     (`ERL_CRASH_DUMP_SECONDS=0`, discarded on `hangup`), while signed Nexum
+     agreements and handoffs travel over `agree` (`SendData` / `HandleData`). A
+     live connection is not a Nexum lease, and no cleartext Posta invitation is
+     replayed as a prompt or spoken on the circuit.
+
+### Endpoint trust boundaries
+
+| Stage | Owner / Package | Enforced Verification | Explicitly Out of Scope (Never Granted / Stored) |
+| :--- | :--- | :--- | :--- |
+| **Discovery** | [`forum`](../forum/doc.go) (`comlink forum`) | Pinned `TrustConfig` Ed25519 verification, expiry, and monotonic `Revision` watermarks | No execution grants, Nexum leases, call consent, or invented online status |
+| **Offline invitation** | [Posta](https://github.com/WillBeebe/posta) (`github.com/WillBeebe/posta`) | Separately pinned sender/recipient keys, AAD-bound expiry, 16 KiB anti-transcript gate, `os.Link` no-overwrite, failure-safe replay markers | No switch mailbox, no auto-dial, no implicit consent or work start |
+| **Comlink switch** | [`exchange/`](../exchange/lib/comlink/main.ex) (`internal/exchange`, `internal/authority`) | Admission policy checks, revocation tombstones, signed packet routing in volatile BEAM RAM | No mailbox, no store-and-forward queue, no durable speech or transcript logs |
+| **Comlink handset** | [`handset`](../handset/contacts.go) (`cmd/comlink`, [`introduction`](../introduction/profile.go)) | Endpoint E2EE (`X25519` + `HKDF-SHA256` + `AES-256-GCM`), explicit `AddressBook` / `CallPolicy`, explicit `dial` / `answer` | No unapproved callers, no speech replay, no authority from peer names or text |

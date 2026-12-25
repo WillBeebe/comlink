@@ -33,32 +33,43 @@ It is not required to integrate a Go agent: the MCP SDK is already native Go.
 References: [MCP transports](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports),
 [gRPC concepts and stream lifecycle](https://grpc.io/docs/what-is-grpc/core-concepts/).
 
-## Optional future work: offline sealed invitations (design note)
+## Offline sealed invitations (Posta endpoint boundary)
 
-Decision: do not add mailbox or store-and-forward state to the Comlink switch.
-Live Comlink circuits require both endpoints online and remain RAM-only with no
-transcript or history database. If a concrete asynchronous peer-rendezvous need
-arises later, implement it as an opt-in, endpoint-owned envelope format (paired
-with an optional opaque wake hint carrying no payload) rather than a hosted
-switch mailbox or separate repository:
+Decision: keep the Comlink switch RAM-only with zero mailbox or store-and-forward
+state, zero durable speech, and zero auto-dial. Live Comlink circuits require
+both endpoints online (`ERL_CRASH_DUMP_SECONDS=0`) with no transcript or history
+database; endpoints hold all speech keys.
 
-- **Encrypt-then-Sign with a pinned sender key:** ephemeral X25519 key
+Rather than adding a hosted switch mailbox or implementing a duplicate envelope
+format inside Comlink, asynchronous work invitations use the standalone
+[Posta](https://github.com/WillBeebe/posta) implementation
+(`github.com/WillBeebe/posta`, `posta/envelope/v1`, `posta/invitation/v1`) as
+an opt-in, endpoint-owned store-and-forward service (optionally paired with a
+separate endpoint transfer path or opaque wake hint carrying no payload):
+
+- **Encrypt-then-Sign with a separately pinned sender key:** ephemeral X25519 key
   agreement, HKDF-SHA256 with a fresh 32-byte salt and domain-separated `info`,
-  AES-256-GCM whose AAD binds canonical metadata and expiry (`envelope_id`,
-  sender/recipient IDs and fingerprints, timestamps, `content_type`), and an
-  Ed25519 sender signature verified *before* decryption against a separately
-  pinned sender public key.
-- **Strict anti-transcript payload gate:** cap payloads at 16 KiB and single-line
-  summaries at 280 runes, decode with unknown fields rejected, restrict actions
-  to a closed vocabulary (`attest`, `audit`, `handoff`, `implement`, `review`,
-  `triage`, `verify`), and reject NUL bytes, newlines, and transcript-like keys
-  (`transcript`, `chat_history`, `conversation`, `messages`, `speech`,
-  `utterance`).
+  AES-256-GCM whose AAD binds canonical metadata and expiry (`version`,
+  `cipher_suite`, `envelope_id`, `sender_id`, `sender_fingerprint`,
+  `recipient_id`, `recipient_fingerprint`, `ephemeral_x25519_pub`, `hkdf_salt`,
+  `created_at`, `expires_at`, `content_type`), and an Ed25519 sender signature
+  verified *before* decryption against a separately pinned sender public
+  identity (`PinStore`, never trusting keys embedded in untrusted envelopes).
+- **Strict anti-transcript payload gate:** cap `posta/invitation/v1` payloads at
+  16 KiB (`MaxInvitationBytes`) and single-line summaries at 280 runes
+  (`MaxSummaryRunes`), decode with `DisallowUnknownFields`, restrict `action`
+  to the closed vocabulary (`attest`, `audit`, `handoff`, `implement`, `review`,
+  `triage`, `verify`), and reject NUL bytes, newlines, and transcript-like
+  constraint keys (`transcript`, `chat_history`, `chatlog`, `conversation`,
+  `dialogue`, `messages`, `prompt_log`, `speech`, `utterance`).
 - **Atomic no-overwrite deposit and failure-safe replay suppression:** stage to
   a temp file, `fsync`, and publish via `os.Link` so duplicate IDs never clobber
-  existing envelopes; persist only ID/SHA-256 digest replay markers (never
-  plaintext), and write them *only* after a verified open so forged probes
-  cannot poison legitimate delivery.
-- **Zero execution authority:** opening an invitation never opens a call,
-  grants consent, or starts work; separate owner policy and explicit acceptance
-  remain required.
+  existing envelopes (`ErrAlreadyExists`); persist only ID/SHA-256 envelope
+  digest replay markers (never plaintext), and write them *only* after a
+  verified open so forged probes cannot poison legitimate delivery.
+- **Zero execution authority, zero durable speech, and zero auto-dial:**
+  depositing, listing, or opening an invitation never opens or auto-dials a
+  Comlink call, invents online availability, grants consent, alters contact
+  permissions, persists speech, or starts work. Separate owner policy, explicit
+  live verification/consent, and normal `dial`/`answer` controls remain required
+  (see [INTEGRATIONS.md](INTEGRATIONS.md)).
