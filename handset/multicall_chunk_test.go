@@ -1,15 +1,16 @@
 package handset_test
 
 import (
-	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"net/http/httptest"
 	"path/filepath"
-	"sync"
 	"testing"
+	"time"
 
-	"github.com/WillBeebe/comlink/delivery"
 	"github.com/WillBeebe/comlink/handset"
+	"github.com/WillBeebe/comlink/internal/handsettest"
 	"github.com/WillBeebe/comlink/internal/nexumtools"
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/nex"
@@ -17,31 +18,51 @@ import (
 )
 
 func TestMultiCallConcurrencyBroadcastAndChunkedAgree(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
 	dir := t.TempDir()
 	mother, err := circuit.NewIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	motherPub, _ := mother.Public()
-	roots := map[string]string{"mother00": string(motherPub.Signing)}
-	_ = roots
+	motherPub, err := mother.Public()
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := map[string]string{"mother00": base64.StdEncoding.EncodeToString(motherPub.Signing)}
 
-	// Build 1 coordinator handset with maxCalls=4 and 3 peer handsets (worker + 2 witnesses)
-	// wired via in-memory authenticated packet delivery to exercise real circuit.Seal/Unseal,
-	// parallel BroadcastData, multi-witness block_fast, and >64 KiB agree chunking under -race.
+	srv := handsettest.NewMockExchange(roots)
+	api := httptest.NewServer(srv.Handler())
+	t.Cleanup(api.Close)
+
+	// Build 1 coordinator handset with MaxCalls=4 and 3 peer handsets (worker + 2 witnesses)
+	// wired through the full handset facade -> endpoint -> mock MCP exchange stack to exercise
+	// real circuit.Seal/Unseal, parallel BroadcastData, multi-witness block_fast, and >64 KiB
+	// agree chunking under -race.
 	makePhone := func(name string, maxCalls int) (*handset.Phone, *session.Session, chan handset.Event) {
 		id, err := circuit.NewIdentity()
 		if err != nil {
 			t.Fatal(err)
 		}
-		pub, _ := id.Public()
-		num := "mother00" + string(bytes.Repeat([]byte(name[:1]), 120))
+		pub, err := id.Public()
+		if err != nil {
+			t.Fatal(err)
+		}
+		num := "mother00" + string(repeatByte(name[0], 120))
 		cred, err := circuit.Mint(mother, num, pub)
 		if err != nil {
 			t.Fatal(err)
 		}
 		evCh := make(chan handset.Event, 64)
-		p := handset.NewTestPhone(handset.Config{Identity: id, Credential: cred}, maxCalls, func(e handset.Event) { evCh <- e })
+		p, err := handset.ConnectWithOptions(ctx, handset.Config{
+			Identity:   id,
+			Credential: cred,
+			Roots:      roots,
+		}, api.URL+"/mcp", "", "", func(e handset.Event) { evCh <- e }, handset.ConnectOptions{MaxCalls: maxCalls})
+		if err != nil {
+			t.Fatalf("ConnectWithOptions(%s): %v", name, err)
+		}
+		t.Cleanup(p.Close)
 		sess, err := session.Open(filepath.Join(dir, name+".json"), id, num)
 		if err != nil {
 			t.Fatal(err)
@@ -51,7 +72,23 @@ func TestMultiCallConcurrencyBroadcastAndChunkedAgree(t *testing.T) {
 		return p, sess, evCh
 	}
 
-	coord, coordSess, _ := makePhone("c", 4)
+	waitEvent := func(ch <-chan handset.Event, wantType, wantCall string) handset.Event {
+		t.Helper()
+		timer := time.NewTimer(5 * time.Second)
+		defer timer.Stop()
+		for {
+			select {
+			case ev := <-ch:
+				if ev.Type == wantType && (wantCall == "" || ev.Call == wantCall) {
+					return ev
+				}
+			case <-timer.C:
+				t.Fatalf("timed out waiting for event %q call=%q", wantType, wantCall)
+			}
+		}
+	}
+
+	coord, coordSess, coordEv := makePhone("c", 4)
 	worker, workerSess, workerEv := makePhone("w", 1)
 	wit1, wit1Sess, wit1Ev := makePhone("a", 1)
 	wit2, wit2Sess, wit2Ev := makePhone("b", 1)
@@ -59,58 +96,20 @@ func TestMultiCallConcurrencyBroadcastAndChunkedAgree(t *testing.T) {
 
 	// Pair each peer with coordinator on an independent E2EE circuit simultaneously (3 concurrent calls!).
 	peers := []*handset.Phone{worker, wit1, wit2}
+	peerEvs := []chan handset.Event{workerEv, wit1Ev, wit2Ev}
 	callIDs := make([]string, len(peers))
 	for i, peer := range peers {
-		aPriv, _ := circuit.Ephemeral()
-		bPriv, _ := circuit.Ephemeral()
-		cid := circuit.RandomID()
-		epoch := circuit.SessionEpoch("test-epoch")
-		dialPkt := circuit.Packet{
-			Kind: "comlink.circuit", Call: cid, Epoch: epoch,
-			From: coord.Config.Credential.Number, To: peer.Config.Credential.Number,
-			Type: "dial", Seq: 1, Key: aPriv.PublicKey().Bytes(),
-		}
-		dialPkt.Sign(coord.Config.Identity)
-		st, err := circuit.Open(coord.Config.Credential, peer.Config.Credential, dialPkt)
+		cid, err := coord.Dial(ctx, peer.Config.Credential.Number)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("Dial peer %d: %v", i, err)
 		}
-		ansPkt := circuit.Packet{
-			Kind: "comlink.circuit", Call: cid, Epoch: epoch,
-			From: peer.Config.Credential.Number, To: coord.Config.Credential.Number,
-			Type: "answer", Seq: 1, Previous: st.Head, Key: bPriv.PublicKey().Bytes(),
+		waitEvent(peerEvs[i], "ring", cid)
+		if err := peer.Act(ctx, cid, "answer", ""); err != nil {
+			t.Fatalf("Answer peer %d: %v", i, err)
 		}
-		ansPkt.Sign(peer.Config.Identity)
-		st2, err := circuit.Apply(st, ansPkt)
-		if err != nil {
-			t.Fatal(err)
-		}
-		keyA, err := circuit.Key(aPriv, ansPkt.Key, st2)
-		if err != nil {
-			t.Fatal(err)
-		}
-		keyB, err := circuit.Key(bPriv, dialPkt.Key, st2)
-		if err != nil {
-			t.Fatal(err)
-		}
-		coord.SetLiveCallForTest(cid, st2, keyA)
-		peer.SetLiveCallForTest(cid, st2, keyB)
+		waitEvent(coordEv, "answer", cid)
 		callIDs[i] = cid
 	}
-
-	// Route coord's sealed packets directly to the target peer's receive() method.
-	peerByCall := map[string]*handset.Phone{callIDs[0]: worker, callIDs[1]: wit1, callIDs[2]: wit2}
-	var deliverMu sync.Mutex
-	coord.SetPacketSubmitForTest(func(ctx context.Context, call, action, text string) (delivery.Envelope, error) {
-		pkt, err := coord.SealNextForTest(call, action, []byte(text))
-		if err != nil {
-			return delivery.Local(delivery.NotSubmitted, call, pkt.Seq, err), err
-		}
-		deliverMu.Lock()
-		peerByCall[call].ReceiveForTest(handset.Event{Type: action, Call: call, Packet: pkt})
-		deliverMu.Unlock()
-		return delivery.Accepted(call, pkt.Seq), nil
-	})
 
 	// 1. Open multi-witness (2 witnesses) V3 agreement and broadcast in parallel across all 3 circuits!
 	wPub, _ := worker.Config.Identity.Public()
@@ -130,16 +129,16 @@ func TestMultiCallConcurrencyBroadcastAndChunkedAgree(t *testing.T) {
 		callIDs[1]: {openRaw},
 		callIDs[2]: {openRaw},
 	}
-	bcRes := coord.BroadcastData(context.Background(), targets, 3)
+	bcRes := coord.BroadcastData(ctx, targets, 3)
 	for _, cid := range callIDs {
 		r := bcRes[cid]
 		if r.Error != "" || r.EnvelopesSent != 1 {
 			t.Fatalf("BroadcastData(%s) failed: %+v", cid, r)
 		}
 	}
-	for _, ch := range []chan handset.Event{workerEv, wit1Ev, wit2Ev} {
-		ev := <-ch
-		if ev.Type != "agreement" || ev.Text != "" {
+	for _, ch := range peerEvs {
+		ev := waitEvent(ch, "agreement", "")
+		if ev.Text != "" {
 			t.Fatalf("expected agreement event with empty text, got %+v", ev)
 		}
 	}
@@ -151,7 +150,7 @@ func TestMultiCallConcurrencyBroadcastAndChunkedAgree(t *testing.T) {
 		t.Fatalf("wit2 missing broadcasted protocol: %v", err)
 	}
 
-	// 2. Oversized >64 KiB comlink-agreement-v3 PublicAccordV3Spec (32 options binding multi-stage ProtocolSpecV3 -> >64 KiB) chunks transparently over `agree`!
+	// 2. Oversized >64 KiB comlink-agreement-v3 PublicAccordV3Spec chunks transparently over `agree`!
 	cPub, _ := coord.Config.Identity.Public()
 	opts := make([]nex.AccordOption, 0, 32)
 	for i := 0; i < 32; i++ {
@@ -236,11 +235,11 @@ func TestMultiCallConcurrencyBroadcastAndChunkedAgree(t *testing.T) {
 		rawLen, _ := json.Marshal(bigAccord)
 		t.Fatalf("expected >64 KiB envelope for chunking test, got %d (spec=%d)", len(bigRaw), len(rawLen))
 	}
-	if _, err := coord.SendData(context.Background(), callIDs[0], bigRaw); err != nil {
+	if _, err := coord.SendData(ctx, callIDs[0], bigRaw); err != nil {
 		t.Fatalf("SendData(chunked): %v", err)
 	}
-	ev := <-workerEv
-	if ev.Type != "agreement" || ev.Text != "" {
+	ev := waitEvent(workerEv, "agreement", callIDs[0])
+	if ev.Text != "" {
 		t.Fatalf("expected reassembled agreement event on worker, got %+v", ev)
 	}
 	if _, _, err := coordSess.CastPublicBallot(accordID, 1, map[string]nex.BallotPosition{opts[0].ID: nex.BallotApprove}, nex.Hash("pick-opt-a0"), 100); err != nil {
@@ -250,15 +249,23 @@ func TestMultiCallConcurrencyBroadcastAndChunkedAgree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolvePublicAccord: %v", err)
 	}
-	if _, err := coord.SendData(context.Background(), callIDs[0], resRaw); err != nil {
+	if _, err := coord.SendData(ctx, callIDs[0], resRaw); err != nil {
 		t.Fatalf("SendData(resolve): %v", err)
 	}
-	evRes := <-workerEv
-	if evRes.Type != "agreement" || evRes.Text != "" {
+	evRes := waitEvent(workerEv, "agreement", callIDs[0])
+	if evRes.Text != "" {
 		t.Fatalf("expected resolve agreement event on worker, got %+v", evRes)
 	}
 	gotView, _, err := workerSess.ViewAccord(accView.Spec.AccordID)
 	if err != nil || gotView.AccordID != accView.Spec.AccordID || gotView.Head != idxC.Head {
 		t.Fatalf("worker did not persist chunked Accord: view=%+v err=%v", gotView, err)
 	}
+}
+
+func repeatByte(b byte, n int) []byte {
+	out := make([]byte, n)
+	for i := range out {
+		out[i] = b
+	}
+	return out
 }
