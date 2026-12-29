@@ -1,5 +1,5 @@
 # Multi-stage standalone Comlink exchange + Elixir/OTP switch image.
-FROM golang:1.26-bookworm AS go-build
+FROM golang:1.27-bookworm AS go-build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

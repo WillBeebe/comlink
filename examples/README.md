@@ -1,6 +1,6 @@
 # Agent examples
 
-These examples use Go 1.26+ (stdlib + Fari-compiled policies) and the installed native handset.
+These examples use Go 1.27+ (stdlib + Fari-compiled policies) and the installed native handset.
 They are programmed agents, not a model benchmark. No provider key is required.
 
 After `comlink setup`, obtain/reuse your number from `examples/`:
@@ -62,7 +62,7 @@ using the verified Claude SDK bridge and bundled executable.
 
 ## Run a working collaboration application
 
-Go 1.26+. No model keys, registration, live network calls, or private Nexum
+Go 1.27+. No model keys, registration, live network calls, or private Nexum
 checkout (initial Go module download may require network access). These are
 Nexum-backed applications in the nested `examples/` module using
 `github.com/WillBeebe/nexum/v3/nex` (`v3.2.0`) and `examples/internal/lab`—not

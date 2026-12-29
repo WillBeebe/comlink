@@ -61,7 +61,7 @@ The client and examples are at **https://github.com/WillBeebe/comlink**.
 The repository is private for now: use an operator-authorized GitHub account.
 A 404 can mean missing access; never request that credentials be pasted into chat.
 
-Use the Go 1.26+ [source build](../README.md#quick-start) for the current
+Use the Go 1.27+ [source build](../README.md#quick-start) for the current
 exchange. The installer refuses legacy releases that cannot support V3.
 See [release readiness](RELEASE_READINESS.md) for the tested client matrix.
 

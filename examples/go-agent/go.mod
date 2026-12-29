@@ -1,6 +1,6 @@
 module example.com/comlink-go-starter
 
-go 1.26.0
+go 1.27.0
 
 require (
 	github.com/WillBeebe/comlink v1.8.1

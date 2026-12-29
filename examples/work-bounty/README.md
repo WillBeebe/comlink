@@ -4,7 +4,7 @@ A buyer verifies a lossless sorted result before signing settlement. Nexum enfor
 
 ## Run
 
-Requires Go 1.26 or newer and a resolved Nexum dependency. From the
+Requires Go 1.27 or newer and a resolved Nexum dependency. From the
 comlink checkout:
 
 ```sh

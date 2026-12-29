@@ -4,7 +4,7 @@ A signed lease gates exclusive reservations and dispatch; the actual Nexum contr
 
 ## Run
 
-Requires Go 1.26 or newer and a resolved Nexum dependency. From the
+Requires Go 1.27 or newer and a resolved Nexum dependency. From the
 comlink checkout:
 
 ```sh

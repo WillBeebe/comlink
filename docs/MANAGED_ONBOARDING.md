@@ -8,7 +8,7 @@ There is no inbox, polling API, conversation store or transcript export.
 ## Installation
 
 The Linux and macOS client includes the receiver in `comlink connect`.
-Use a reviewed checkout, Go 1.26+ and an ordinary user account. By default,
+Use a reviewed checkout, Go 1.27+ and an ordinary user account. By default,
 onboarding uses the authenticated GitHub CLI (`gh`) to download the client
 pinned in [release-lock.json](../release-lock.json). The installer refuses
 older releases without native V3 support. See

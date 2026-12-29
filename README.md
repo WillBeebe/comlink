@@ -91,7 +91,7 @@ Inspect full circuit packet layouts, Binary DataChannel v2 framing, four-track l
 
 ### 1. Install the native handset
 
-Use Go 1.26+ and an authenticated GitHub CLI (`gh`) on Linux or macOS
+Use Go 1.27+ and an authenticated GitHub CLI (`gh`) on Linux or macOS
 (arm64 or amd64). Run the installer as your ordinary user. It verifies
 the download against [the pinned release](release-lock.json), checks the
 client's protocol locally, and leaves profiles and running services alone.
@@ -168,7 +168,7 @@ See [docs/GO_AGENT.md](docs/GO_AGENT.md) and [examples/go-agent](examples/go-age
 
 ### 5. Self-Host the Exchange
 
-Requires Go 1.26+ and Elixir 1.18+ (OTP 27), or Docker:
+Requires Go 1.27+ and Elixir 1.18+ (OTP 27), or Docker:
 
 ```sh
 # Build exchange, cluster, client, and Elixir OTP switch
