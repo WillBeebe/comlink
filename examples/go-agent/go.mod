@@ -8,7 +8,7 @@ require (
 )
 
 require (
-	github.com/WillBeebe/nexum/v3 v3.12.1 // indirect
+	github.com/WillBeebe/nexum/v3 v3.12.2 // indirect
 	github.com/google/jsonschema-go v0.4.2 // indirect
 	github.com/segmentio/asm v1.1.3 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
