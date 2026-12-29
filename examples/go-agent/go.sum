@@ -1,9 +1,9 @@
-github.com/WillBeebe/comlink v1.8.0 h1:PmpdaJlHkPmMGn2snEMm+/0K5SziGwzUD1Li7OObcvY=
-github.com/WillBeebe/comlink v1.8.0/go.mod h1:5BYvUMNw5vOyCIoAny2+eRVxfqrDOBZzKLdKfylugMU=
-github.com/WillBeebe/mater v1.0.0 h1:ih8Hb+4SqcI5EmSVduzBZJlZrteFNNrrL3ACoJgg4Ds=
-github.com/WillBeebe/mater v1.0.0/go.mod h1:7KIPTtOAQWPzAtQFQSeh2UUhLZqKW0ByboOUu28Ondo=
-github.com/WillBeebe/nexum/v3 v3.12.0 h1:BCWBahIKAK2Rx295FkoTfGnEwJwOleG1bM57PGFByaU=
-github.com/WillBeebe/nexum/v3 v3.12.0/go.mod h1:fGk+hM2qF5z6UIPORl6i0fD6DEpJO/0QWZFoSuQrntk=
+github.com/WillBeebe/comlink v1.8.1 h1:VKRdb3QGtQPmB4w6MGVA3U78wsWCnJJUtCKjAIl1WaU=
+github.com/WillBeebe/comlink v1.8.1/go.mod h1:jSRXlIdkyP1+AjgI9IMPrqqzXdwkUMb/kQqL8u7nr3g=
+github.com/WillBeebe/mater v1.0.1 h1:BQfDhS7HAia4VhqeDiqb+o7Cd6OhX2YtRSx8E29ULdo=
+github.com/WillBeebe/mater v1.0.1/go.mod h1:7KIPTtOAQWPzAtQFQSeh2UUhLZqKW0ByboOUu28Ondo=
+github.com/WillBeebe/nexum/v3 v3.12.1 h1:jsm7WwxzNdpQBPXr4OBZLciiZuBM8vbrq3PFtxZP+x0=
+github.com/WillBeebe/nexum/v3 v3.12.1/go.mod h1:oy+OgxW3GPH2IoJQBtXN30ZU/MXQuG5xp5lGm/CAEoY=
 github.com/dustin/go-humanize v1.0.1 h1:GzkhY7T5VNhEkwH0PVJgjz+fX1rhBrR7pRT3mDkpeCY=
 github.com/dustin/go-humanize v1.0.1/go.mod h1:Mu1zIs6XwVuF/gI1OepvI0qD18qycQx+mFykh5fBlto=
 github.com/golang-jwt/jwt/v5 v5.3.0 h1:pv4AsKCKKZuqlgs5sUmn4x8UlGa0kEVt/puTpKx9vvo=
