@@ -61,7 +61,7 @@ receiver.
 
 ## Reproduce a standalone build
 
-Run with Go 1.26+, Elixir 1.18+ and OTP 27. Set `VERSION` to the candidate
+Run with Go 1.27+, Elixir 1.18+ and OTP 27. Set `VERSION` to the candidate
 version without its initial `v`.
 
 ```sh

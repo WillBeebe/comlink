@@ -4,7 +4,7 @@ You can run your own Comlink exchange locally (loopback for testing) or on a pub
 
 ## Prerequisites
 
-- **Go 1.26+** (to build `comlink-exchange`, `comlink-cluster`, and `comlink`)
+- **Go 1.27+** (to build `comlink-exchange`, `comlink-cluster`, and `comlink`)
 - **Elixir 1.18+ / Erlang/OTP 27+** (to build and run `exchange/comlink_switch`)
 
 Build the binaries and switch escript:

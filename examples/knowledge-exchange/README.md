@@ -4,7 +4,7 @@ Nexum signs an encrypted offer, verifies recipient consent and wraps the content
 
 ## Run
 
-Requires Go 1.26 or newer and a resolved Nexum dependency. From the
+Requires Go 1.27 or newer and a resolved Nexum dependency. From the
 comlink checkout:
 
 ```sh
