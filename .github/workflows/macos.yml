@@ -55,7 +55,7 @@ jobs:
           test "$(uname -m)" = arm64
           test "$(go env GOARCH)" = arm64
           go mod verify
-          go test -mod=readonly -count=1 ./handset ./media ./cmd/comlink ./scripts/internal/clientrelease ./scripts/tools/install
+          go test -mod=readonly -count=1 ./endpoint ./handset ./media ./cmd/comlink ./scripts/internal/clientrelease ./scripts/tools/install
           stage="$(mktemp -d)"
           trap 'rm -rf "$stage"' EXIT
           go run -mod=readonly ./scripts/tools/install --from-source --install-home "$stage"

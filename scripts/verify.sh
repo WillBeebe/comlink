@@ -45,7 +45,7 @@ if [ -f "$ROOT/exchange/comlink_switch" ]; then
 fi
 
 echo "==> [1/8] Go formatting (public packages, cmd, internal, media, decisions, obligations, scripts, examples, site)"
-unformatted="$(gofmt -l adapter admission introduction delivery actioncard events handset cmd internal media decisions obligations scripts examples site)"
+unformatted="$(gofmt -l adapter admission introduction delivery actioncard events endpoint handset cmd internal media decisions obligations scripts examples site)"
 if [ -n "$unformatted" ]; then
   echo "unformatted Go files:" >&2
   echo "$unformatted" >&2
@@ -53,7 +53,7 @@ if [ -n "$unformatted" ]; then
 fi
 
 echo "==> [2/8] Go vet & package/client isolation checks"
-PUB_PKGS="./admission ./introduction ./delivery ./actioncard ./events ./handset"
+PUB_PKGS="./admission ./introduction ./delivery ./actioncard ./events ./endpoint ./handset"
 GOWORK=off GOFLAGS="${GOFLAGS:-} -mod=readonly" go vet $PUB_PKGS ./adapter/... ./cmd/... ./internal/... ./media ./decisions ./obligations ./scripts/... ./site/...
 for pkg in ./admission ./introduction ./delivery ./actioncard ./events ./obligations; do
   leaked="$(GOWORK=off go list -deps "$pkg" | grep -E '(github\.com/modelcontextprotocol/go-sdk|modernc\.org/sqlite|github\.com/WillBeebe/comlink/internal/)' || true)"
@@ -63,6 +63,12 @@ for pkg in ./admission ./introduction ./delivery ./actioncard ./events ./obligat
     exit 1
   fi
 done
+leaked_endpoint="$(GOWORK=off go list -deps ./endpoint | grep -E '(github\.com/modelcontextprotocol/go-sdk|github\.com/google/jsonschema-go|github\.com/segmentio/asm|github\.com/segmentio/encoding|github\.com/yosida95/uritemplate|golang\.org/x/oauth2|modernc\.org/sqlite|github\.com/WillBeebe/comlink/handset|github\.com/WillBeebe/comlink/internal/(authority|exchange|cluster|ownership|hottls|mothers|nexumtools|handsetmcp)|github\.com/WillBeebe/nexum/v3/session|github\.com/WillBeebe/nexum/v3/adapter)' || true)"
+if [ -n "$leaked_endpoint" ]; then
+  echo "./endpoint isolation violated by:" >&2
+  echo "$leaked_endpoint" >&2
+  exit 1
+fi
 leaked_handset="$(GOWORK=off go list -deps ./handset | grep -E '(modernc\.org/sqlite|github\.com/WillBeebe/comlink/internal/(authority|exchange|cluster|ownership|hottls|mothers|nexumtools|handsetmcp)|github\.com/WillBeebe/nexum/v3/session|github\.com/WillBeebe/nexum/v3/adapter)' || true)"
 if [ -n "$leaked_handset" ]; then
   echo "./handset isolation violated by:" >&2

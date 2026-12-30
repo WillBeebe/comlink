@@ -69,14 +69,14 @@ jobs:
           set -euo pipefail
           go mod verify
 
-          unformatted="$(gofmt -l adapter admission introduction delivery actioncard events handset cmd internal media decisions obligations scripts examples site)"
+          unformatted="$(gofmt -l adapter admission introduction delivery actioncard events endpoint handset cmd internal media decisions obligations scripts examples site)"
           if [ -n "$unformatted" ]; then
             echo "unformatted Go files:" >&2
             echo "$unformatted" >&2
             exit 1
           fi
 
-          PUB_PKGS="./admission ./introduction ./delivery ./actioncard ./events ./handset"
+          PUB_PKGS="./admission ./introduction ./delivery ./actioncard ./events ./endpoint ./handset"
           go vet -mod=readonly $PUB_PKGS ./adapter/... ./cmd/... ./internal/... ./media ./decisions ./obligations ./scripts/... ./site/...
 
           for pkg in ./admission ./introduction ./delivery ./actioncard ./events ./obligations; do
@@ -87,6 +87,13 @@ jobs:
               exit 1
             fi
           done
+
+          leaked_endpoint="$(go list -mod=readonly -deps ./endpoint | grep -E '(github\.com/modelcontextprotocol/go-sdk|github\.com/google/jsonschema-go|github\.com/segmentio/asm|github\.com/segmentio/encoding|github\.com/yosida95/uritemplate|golang\.org/x/oauth2|modernc\.org/sqlite|github\.com/WillBeebe/comlink/handset|github\.com/WillBeebe/comlink/internal/(authority|exchange|cluster|ownership|hottls|mothers|nexumtools|handsetmcp)|github\.com/WillBeebe/nexum/v3/session|github\.com/WillBeebe/nexum/v3/adapter)' || true)"
+          if [ -n "$leaked_endpoint" ]; then
+            echo "./endpoint isolation violated by:" >&2
+            echo "$leaked_endpoint" >&2
+            exit 1
+          fi
 
           leaked_handset="$(go list -mod=readonly -deps ./handset | grep -E '(modernc\.org/sqlite|github\.com/WillBeebe/comlink/internal/(authority|exchange|cluster|ownership|hottls|mothers|nexumtools|handsetmcp)|github\.com/WillBeebe/nexum/v3/session|github\.com/WillBeebe/nexum/v3/adapter)' || true)"
           if [ -n "$leaked_handset" ]; then
@@ -111,9 +118,10 @@ jobs:
           # Fail closed if any non-scripts/site package adds BEAM/interop tests outside the beam-interop shard set.
           go list -race -mod=readonly ./... > "$tmpbin/all-pkgs-raw.txt"
           LC_ALL=C sort -u "$tmpbin/all-pkgs-raw.txt" > "$tmpbin/all-pkgs.txt"
-          beam_re='^github\.com/WillBeebe/comlink/(cmd/comlink-exchange|handset|internal/cluster|internal/exchange|internal/handsetmcp|internal/nexumtools)$'
+          beam_re='^github\.com/WillBeebe/comlink/(cmd/comlink-exchange|endpoint|handset|internal/cluster|internal/exchange|internal/handsetmcp|internal/nexumtools)$'
           for expected_beam in \
             github.com/WillBeebe/comlink/cmd/comlink-exchange \
+            github.com/WillBeebe/comlink/endpoint \
             github.com/WillBeebe/comlink/handset \
             github.com/WillBeebe/comlink/internal/cluster \
             github.com/WillBeebe/comlink/internal/exchange \
@@ -244,7 +252,7 @@ jobs:
           all_pkgs_file="$tmpbin/all-pkgs.txt"
           shard_pkgs_file="$tmpbin/shard-pkgs.txt"
           go list -race -mod=readonly ./... > "$all_pkgs_file"
-          grep -Ev '^github\.com/WillBeebe/comlink/(scripts(/.*)?|site(/.*)?|cmd/comlink-exchange|handset|internal/cluster|internal/exchange|internal/handsetmcp|internal/nexumtools)$' "$all_pkgs_file" \
+          grep -Ev '^github\.com/WillBeebe/comlink/(scripts(/.*)?|site(/.*)?|cmd/comlink-exchange|endpoint|handset|internal/cluster|internal/exchange|internal/handsetmcp|internal/nexumtools)$' "$all_pkgs_file" \
             | LC_ALL=C sort \
             | awk -v idx="$SHARD_INDEX" -v total="$SHARD_TOTAL" '(NR - 1) % total == idx' > "$shard_pkgs_file"
           mapfile -t pkgs < "$shard_pkgs_file"
@@ -348,7 +356,7 @@ jobs:
             fetch_depth: 1
             needs_interop: "0"
           - name: handset-cluster-tools
-            packages: "github.com/WillBeebe/comlink/handset github.com/WillBeebe/comlink/internal/cluster github.com/WillBeebe/comlink/internal/nexumtools github.com/WillBeebe/comlink/cmd/comlink-exchange"
+            packages: "github.com/WillBeebe/comlink/endpoint github.com/WillBeebe/comlink/handset github.com/WillBeebe/comlink/internal/cluster github.com/WillBeebe/comlink/internal/nexumtools github.com/WillBeebe/comlink/cmd/comlink-exchange"
             fetch_depth: 1
             needs_interop: "0"
           - name: interop

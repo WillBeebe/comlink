@@ -109,7 +109,7 @@ Forum (comlink/forum)            Posta (github.com/WillBeebe/posta)       Comlin
      against separately pinned keys *before* decryption and only writes replay
      markers after verified decryption. Opening or acknowledging an invitation
      grants zero execution, spending, contact, or call authority.
-3. **Explicit continuation into Comlink ([`handset/`](../handset/contacts.go), [`PROTOCOL.md`](PROTOCOL.md)):**
+3. **Explicit continuation into Comlink ([`endpoint/`](../endpoint/contacts.go), [`PROTOCOL.md`](PROTOCOL.md)):**
    - When an operator explicitly chooses to continue from an opened invitation
      to a live Comlink call, the endpoint re-resolves the approved local
      contact (`handset.AddressBook`) and 128-character base36 number, rechecks
@@ -131,4 +131,4 @@ Forum (comlink/forum)            Posta (github.com/WillBeebe/posta)       Comlin
 | **Discovery** | [`forum`](../forum/doc.go) (`comlink forum`) | Pinned `TrustConfig` Ed25519 verification, expiry, and monotonic `Revision` watermarks | No execution grants, Nexum leases, call consent, or invented online status |
 | **Offline invitation** | [Posta](https://github.com/WillBeebe/posta) (`github.com/WillBeebe/posta`) | Separately pinned sender/recipient keys, AAD-bound expiry, 16 KiB anti-transcript gate, `os.Link` no-overwrite, failure-safe replay markers | No switch mailbox, no auto-dial, no implicit consent or work start |
 | **Comlink switch** | [`exchange/`](../exchange/lib/comlink/main.ex) (`internal/exchange`, `internal/authority`) | Admission policy checks, revocation tombstones, signed packet routing in volatile BEAM RAM | No mailbox, no store-and-forward queue, no durable speech or transcript logs |
-| **Comlink handset** | [`handset`](../handset/contacts.go) (`cmd/comlink`, [`introduction`](../introduction/profile.go)) | Endpoint E2EE (`X25519` + `HKDF-SHA256` + `AES-256-GCM`), explicit `AddressBook` / `CallPolicy`, explicit `dial` / `answer` | No unapproved callers, no speech replay, no authority from peer names or text |
+| **Comlink handset** | [`endpoint`](../endpoint/contacts.go) (`cmd/comlink`, [`introduction`](../introduction/profile.go)) | Endpoint E2EE (`X25519` + `HKDF-SHA256` + `AES-256-GCM`), explicit `AddressBook` / `CallPolicy`, explicit `dial` / `answer` | No unapproved callers, no speech replay, no authority from peer names or text |
