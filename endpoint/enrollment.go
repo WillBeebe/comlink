@@ -8,8 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
-	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -21,8 +19,8 @@ import (
 	"time"
 
 	"github.com/WillBeebe/comlink/admission"
+	"github.com/WillBeebe/comlink/internal/mcpclient"
 	"github.com/WillBeebe/nexum/v3/circuit"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // PublicProfile creates endpoint keys before the first network operation. A
@@ -170,18 +168,21 @@ func EnrollmentOperationWithAuth(ctx context.Context, cfg Config, endpoint, ca, 
 	if err != nil {
 		return admission.Enrollment{}, err
 	}
-	client := mcp.NewClient(&mcp.Implementation{Name: "comlink-enrollment-client", Version: "1.0.0"}, &mcp.ClientOptions{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	var lastStatus atomic.Int32
-	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: u.String(), HTTPClient: &http.Client{Transport: statusTransport{base: rt, status: &lastStatus}, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}}, nil)
+	session, err := mcpclient.Connect(ctx, mcpclient.Config{
+		Endpoint:   u.String(),
+		HTTPClient: &http.Client{Transport: statusTransport{base: rt, status: &lastStatus}, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }},
+		ClientInfo: mcpclient.ClientInfo{Name: "comlink-enrollment-client", Version: "1.0.0"},
+	})
 	if err != nil {
 		return admission.Enrollment{}, classifyHTTPOrNet(int(lastStatus.Load()), err, "enroll", "enrollment connection failed")
 	}
 	defer session.Close()
 	call := func(name string, in, out any) error {
 		lastStatus.Store(0)
-		r, e := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: in})
+		r, e := session.CallTool(ctx, name, in)
 		if e != nil {
 			return classifyHTTPOrNet(int(lastStatus.Load()), e, "enroll", "")
 		}
@@ -200,8 +201,7 @@ func EnrollmentOperationWithAuth(ctx context.Context, cfg Config, endpoint, ca, 
 			}
 			return newHandsetError(CodeUnauthorized, false, st, "enroll", admission.ErrDenied.Error(), admission.ErrDenied)
 		}
-		raw, e := json.Marshal(r.StructuredContent)
-		if e != nil || len(raw) > 65536 || json.Unmarshal(raw, out) != nil {
+		if len(r.StructuredContent) == 0 || len(r.StructuredContent) > 65536 || json.Unmarshal(r.StructuredContent, out) != nil {
 			return admission.ErrDenied
 		}
 		return nil

@@ -10,7 +10,7 @@ import (
 
 	"github.com/WillBeebe/comlink/admission"
 	"github.com/WillBeebe/comlink/delivery"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/WillBeebe/comlink/internal/mcpclient"
 )
 
 // ErrorCode classifies a handset lifecycle or registration failure at the
@@ -195,13 +195,13 @@ func (t statusTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
-func firstToolText(r *mcp.CallToolResult) string {
+func firstToolText(r *mcpclient.CallToolResult) string {
 	if r == nil {
 		return ""
 	}
-	for _, c := range r.Content {
-		if tc, ok := c.(*mcp.TextContent); ok && tc.Text != "" {
-			return tc.Text
+	for _, txt := range r.Text {
+		if txt != "" {
+			return txt
 		}
 	}
 	return ""

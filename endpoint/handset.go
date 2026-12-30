@@ -9,8 +9,6 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
-	"io"
-	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -24,10 +22,10 @@ import (
 	"github.com/WillBeebe/comlink/admission"
 	"github.com/WillBeebe/comlink/delivery"
 	"github.com/WillBeebe/comlink/events"
+	"github.com/WillBeebe/comlink/internal/mcpclient"
 	"github.com/WillBeebe/comlink/introduction"
 	"github.com/WillBeebe/nexum/v3/circuit"
 	"github.com/WillBeebe/nexum/v3/nex"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const (
@@ -122,7 +120,7 @@ type Event struct {
 type Phone struct {
 	local              *localService
 	Config             Config
-	remote             *mcp.ClientSession
+	remote             *mcpclient.Session
 	transport          *http.Transport
 	mu                 sync.Mutex
 	operations         sync.Mutex
@@ -308,29 +306,30 @@ func ConnectWithOptions(ctx context.Context, cfg Config, endpoint, token, ca str
 		}
 	}
 	httpClient := &http.Client{Transport: authTransport{base: baseRT, token: tokenStore, observe: observe}, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}
-	client := mcp.NewClient(&mcp.Implementation{Name: "comlink-handset", Version: "0.1.0"}, &mcp.ClientOptions{
-		KeepAlive: 10 * time.Second,
-		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		LoggingMessageHandler: func(ctx context.Context, r *mcp.LoggingMessageRequest) {
-			if r.Params.Logger != "comlink.events" {
+	lastStatus.Store(0)
+	p.remote, e = mcpclient.Connect(ctx, mcpclient.Config{
+		Endpoint:         endpoint,
+		HTTPClient:       httpClient,
+		ClientInfo:       mcpclient.ClientInfo{Name: "comlink-handset", Version: "0.1.0"},
+		KeepAlive:        10 * time.Second,
+		MaxStreamRetries: opts.MaxStreamRetries,
+		OnLog: func(_ context.Context, msg mcpclient.LoggingMessage) {
+			if msg.Logger != "comlink.events" {
 				return
 			}
-			raw, _ := json.Marshal(r.Params.Data)
 			var event Event
-			if json.Unmarshal(raw, &event) == nil {
+			if json.Unmarshal(msg.Data, &event) == nil {
 				p.receive(event)
 			}
 		},
 	})
-	lastStatus.Store(0)
-	p.remote, e = client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: endpoint, HTTPClient: httpClient, MaxRetries: opts.MaxStreamRetries}, nil)
 	if e != nil {
 		st := int(lastStatus.Load())
 		transport.CloseIdleConnections()
 		return nil, classifyHTTPOrNet(st, e, "connect", "")
 	}
 	lastStatus.Store(0)
-	if e = p.remote.SetLoggingLevel(ctx, &mcp.SetLoggingLevelParams{Level: "info"}); e != nil {
+	if e = p.remote.SetLoggingLevel(ctx, "info"); e != nil {
 		st := int(lastStatus.Load())
 		p.Close()
 		return nil, classifyHTTPOrNet(st, e, "connect", "")
@@ -422,7 +421,7 @@ func (p *Phone) runTokenRefresh(tokenStore *atomic.Pointer[string], expiresAt ti
 			// Proactively ping so the exchange advances s.principal.ExpiresAt
 			// immediately even on idle circuits.
 			if p.remote != nil {
-				_ = p.remote.Ping(reqCtx, nil)
+				_ = p.remote.Ping(reqCtx)
 			}
 		}
 		close(stopWatch)
@@ -672,16 +671,14 @@ func (p *Phone) rpcResult(ctx context.Context, name string, args any) (json.RawM
 	if !p.Connected() {
 		return nil, errors.New("exchange disconnected; register a fresh session")
 	}
-	r, e := p.remote.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+	r, e := p.remote.CallTool(ctx, name, args)
 	if e != nil {
 		return nil, e
 	}
 	raw := toolPayload(r)
 	if r.IsError {
-		for _, content := range r.Content {
-			if t, ok := content.(*mcp.TextContent); ok && t.Text != "" {
-				return raw, errors.New(t.Text)
-			}
+		if txt := firstToolText(r); txt != "" {
+			return raw, errors.New(txt)
 		}
 		return raw, errors.New("exchange rejected operation")
 	}
@@ -691,19 +688,16 @@ func (p *Phone) rpcResult(ctx context.Context, name string, args any) (json.RawM
 	return raw, nil
 }
 
-func toolPayload(r *mcp.CallToolResult) json.RawMessage {
+func toolPayload(r *mcpclient.CallToolResult) json.RawMessage {
 	if r == nil {
 		return nil
 	}
-	if r.StructuredContent != nil {
-		raw, err := json.Marshal(r.StructuredContent)
-		if err == nil {
-			return raw
-		}
+	if len(r.StructuredContent) > 0 {
+		return r.StructuredContent
 	}
-	for _, content := range r.Content {
-		if t, ok := content.(*mcp.TextContent); ok && json.Valid([]byte(t.Text)) {
-			return []byte(t.Text)
+	for _, txt := range r.Text {
+		if json.Valid([]byte(txt)) {
+			return []byte(txt)
 		}
 	}
 	return nil
